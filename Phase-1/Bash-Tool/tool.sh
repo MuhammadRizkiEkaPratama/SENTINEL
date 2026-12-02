@@ -25,6 +25,56 @@ report_info() {
     echo "[INFO]    $1"
     info_count=$((info_count + 1))
 }
+# --- Help message ---
+usage() {
+    echo "SENTINEL - Linux Security Auditor"
+    echo ""
+    echo "Usage: bash tool.sh [OPTIONS]"
+    echo ""
+    echo "Options:"
+    echo "  -h, --help          Show this help message and exit"
+    echo "  -o, --output FILE   Save the report to FILE instead of the screen"
+    echo ""
+    echo "Exit codes:"
+    echo "  0  Audit finished, no warnings"
+    echo "  1  Audit finished, at least one warning found"
+    echo "  2  Invalid option or error"
+}
+
+# --- Read command-line arguments ---
+output_file=""
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        -o|--output)
+            if [ -z "$2" ]; then
+                echo "Error: --output needs a file name" >&2
+                exit 2
+            fi
+            output_file="$2"
+            shift 2
+            ;;
+        *)
+            echo "Error: unknown option: $1" >&2
+            echo "Try: bash tool.sh --help" >&2
+            exit 2
+            ;;
+    esac
+done
+
+# If an output file was requested, make sure we can write to it.
+if [ -n "$output_file" ]; then
+    if ! touch "$output_file" 2>/dev/null; then
+        echo "Error: cannot write to file: $output_file" >&2
+        exit 2
+    fi
+fi
+
+run_audit() {
 
 # --- Section A: System information ---
 get_os_name() {
@@ -36,6 +86,10 @@ get_os_name() {
         echo "Unknown (/etc/os-release not found)"
     fi
 }
+
+echo "SENTINEL - Linux Security Auditor Report"
+echo "Generated: $(date '+%Y-%m-%d %H:%M:%S')"
+echo ""
 
 echo "=== System Information ==="
 report_info "OS: $(get_os_name)"
@@ -210,3 +264,20 @@ echo "PASS:          $pass_count"
 echo "WARNING:       $warn_count"
 echo "INFO:          $info_count"
 echo "Total results: $total_checks"
+}
+
+# --- Run the audit ---
+if [ -n "$output_file" ]; then
+    run_audit > "$output_file"
+    echo "Report saved to: $output_file"
+else
+    run_audit
+fi
+
+
+# --- Exit status ---
+# 1 if at least one WARNING was found, otherwise 0
+if [ "$warn_count" -gt 0 ]; then
+    exit 1
+fi
+exit 0
