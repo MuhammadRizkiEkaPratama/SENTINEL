@@ -1,7 +1,6 @@
 """SENTINEL analyzer: read an SSH authentication log and report suspicious logins."""
 
 import argparse
-from datetime import timedelta
 from pathlib import Path
 
 from detections import find_success_after_failures, rate_failures_by_ip
@@ -16,6 +15,7 @@ from reports import (
 )
 
 DEFAULT_THRESHOLD = 5
+DEFAULT_SPRAY_USERS = 5
 WINDOW_MINUTES = 5
 # Which summary counter each event type adds to.
 SUMMARY_FIELDS = {
@@ -35,6 +35,13 @@ def build_arg_parser():
         default=DEFAULT_THRESHOLD,
         help=f"Failed logins per IP in {WINDOW_MINUTES} minutes (default: %(default)s)",
     )
+    parser.add_argument(
+        "--spray-users",
+        type=int,
+        default=DEFAULT_SPRAY_USERS,
+        help=f"Usernames tried by one IP in {WINDOW_MINUTES} minutes that count as "
+        "password spraying (default: %(default)s)",
+    )
     parser.add_argument("--output", type=Path, help="Save the analysis to a JSON file")
     return parser
 
@@ -53,7 +60,7 @@ def read_log(lines):
     }
     failed_by_ip = {}
     failed_by_user = {}
-    failure_times_by_ip = {}
+    failures_by_ip = {}
     successes_by_ip = {}
 
     for line in lines:
@@ -76,7 +83,7 @@ def read_log(lines):
             if timestamp is None:
                 summary["failures_with_invalid_timestamps"] += count
             else:
-                failure_times_by_ip.setdefault(ip_address, []).extend([timestamp] * count)
+                failures_by_ip.setdefault(ip_address, []).extend([(timestamp, user)] * count)
         elif event["type"] == "accepted":
             if timestamp is None:
                 summary["successes_with_invalid_timestamps"] += count
@@ -87,7 +94,7 @@ def read_log(lines):
         "summary": summary,
         "failed_by_ip": failed_by_ip,
         "failed_by_user": failed_by_user,
-        "failure_times_by_ip": failure_times_by_ip,
+        "failures_by_ip": failures_by_ip,
         "successes_by_ip": successes_by_ip,
     }
 
@@ -97,7 +104,13 @@ def main():
     args = parser.parse_args()
     if args.threshold < 1:
         parser.error("--threshold must be at least 1")
-    window = timedelta(minutes=WINDOW_MINUTES)
+    if args.spray_users < 2:
+        parser.error("--spray-users must be at least 2")
+    settings = {
+        "failure_threshold": args.threshold,
+        "spray_user_threshold": args.spray_users,
+        "window_minutes": WINDOW_MINUTES,
+    }
 
     try:
         with open(args.log_file, encoding="utf-8") as log_file:
@@ -109,20 +122,17 @@ def main():
     if summary["non_empty_lines"] == 0:
         parser.exit(1, "Error: log file has no non-empty lines.\n")
 
-    failure_times = log["failure_times_by_ip"]
-    ratings = rate_failures_by_ip(failure_times, args.threshold, window)
+    ratings = rate_failures_by_ip(log["failures_by_ip"], settings)
     correlations = find_success_after_failures(
-        failure_times, log["successes_by_ip"], args.threshold, window
+        log["failures_by_ip"], log["successes_by_ip"], settings
     )
 
     print_summary(log)
-    print_failure_ratings(
-        ratings, args.threshold, WINDOW_MINUTES, summary["failures_with_invalid_timestamps"]
-    )
-    print_correlations(correlations, WINDOW_MINUTES, summary["successes_with_invalid_timestamps"])
+    print_failure_ratings(ratings, settings, summary["failures_with_invalid_timestamps"])
+    print_correlations(correlations, settings, summary["successes_with_invalid_timestamps"])
 
     if args.output is not None:
-        report = build_json_report(log, ratings, correlations, args.threshold, WINDOW_MINUTES)
+        report = build_json_report(log, ratings, correlations, settings)
         try:
             write_json_report(args.output, args.log_file, report)
         except (OSError, ValueError) as error:

@@ -8,13 +8,16 @@
   "failure_severity_by_ip": [
     {
       "ip": "192.0.2.40",
+      "mitre": "T1110.001",
       "peak_failures": 5,
+      "peak_usernames": 1,
       "reason": "failure threshold reached",
       "severity": "HIGH"
     }
   ],
   "settings": {
     "failure_threshold": 5,
+    "spray_user_threshold": 5,
     "timestamp_assumption": "Traditional syslog timestamps from one calendar year",
     "window_minutes": 5
   },
@@ -22,6 +25,7 @@
     {
       "accepted_at_syslog": "Dec 02 20:34:20",
       "ip": "192.0.2.40",
+      "mitre": "T1078",
       "preceding_failures": 5,
       "reason": "successful login after the failure threshold was reached",
       "severity": "HIGH",

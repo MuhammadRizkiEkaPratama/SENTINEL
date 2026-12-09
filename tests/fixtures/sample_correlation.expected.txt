@@ -19,8 +19,8 @@ Failed logins by IP:
 Failed logins by username:
   demo: 5
 
-=== Repeated SSH Failures (5+ from one IP within 5 minutes) ===
-  [HIGH] 192.0.2.40: 5 failed logins in one window (failure threshold reached)
+=== Repeated SSH Failures (5+ failures or 5+ usernames from one IP within 5 minutes) ===
+  [HIGH] T1110.001 192.0.2.40: 5 failed logins, 1 username in one window (failure threshold reached)
 
 === Successful Logins After Repeated Failures (within 5 minutes) ===
-  [HIGH] 192.0.2.40: successful login for demo at Dec 02 20:34:20 after 5 failed logins (review recommended)
+  [HIGH] T1078 192.0.2.40: successful login for demo at Dec 02 20:34:20 after 5 failed logins (review recommended)

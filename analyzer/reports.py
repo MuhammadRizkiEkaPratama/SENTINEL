@@ -5,6 +5,10 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 
+def plural(count, noun):
+    return f"{count} {noun}" if count == 1 else f"{count} {noun}s"
+
+
 def print_event(event):
     user, ip_address = event["user"], event["ip"]
     if event["type"] == "failed":
@@ -42,15 +46,18 @@ def print_summary(log):
     print()
 
 
-def print_failure_ratings(ratings, threshold, window_minutes, skipped):
+def print_failure_ratings(ratings, settings, skipped):
     print(
-        f"=== Repeated SSH Failures ({threshold}+ from one IP "
-        f"within {window_minutes} minutes) ==="
+        f"=== Repeated SSH Failures ({settings['failure_threshold']}+ failures or "
+        f"{settings['spray_user_threshold']}+ usernames from one IP "
+        f"within {settings['window_minutes']} minutes) ==="
     )
     for rating in ratings:
+        technique = f" {rating['mitre']}" if rating["mitre"] else ""
         print(
-            f"  [{rating['severity']}] {rating['ip']}: {rating['peak_failures']} "
-            f"failed logins in one window ({rating['reason']})"
+            f"  [{rating['severity']}]{technique} {rating['ip']}: "
+            f"{plural(rating['peak_failures'], 'failed login')}, "
+            f"{plural(rating['peak_usernames'], 'username')} in one window ({rating['reason']})"
         )
     if not any(rating["severity"] == "HIGH" for rating in ratings):
         print("No IP reached the threshold.")
@@ -59,13 +66,16 @@ def print_failure_ratings(ratings, threshold, window_minutes, skipped):
     print()
 
 
-def print_correlations(correlations, window_minutes, skipped):
-    print(f"=== Successful Logins After Repeated Failures (within {window_minutes} minutes) ===")
+def print_correlations(correlations, settings, skipped):
+    print(
+        "=== Successful Logins After Repeated Failures "
+        f"(within {settings['window_minutes']} minutes) ==="
+    )
     for alert in correlations:
         print(
-            f"  [HIGH] {alert['ip']}: successful login for {alert['username']} "
-            f"at {alert['accepted_at_syslog']} after {alert['preceding_failures']} "
-            "failed logins (review recommended)"
+            f"  [HIGH] {alert['mitre']} {alert['ip']}: successful login for {alert['username']} "
+            f"at {alert['accepted_at_syslog']} after "
+            f"{plural(alert['preceding_failures'], 'failed login')} (review recommended)"
         )
     if not correlations:
         print("No successful login followed a qualifying series of failures.")
@@ -73,11 +83,10 @@ def print_correlations(correlations, window_minutes, skipped):
         print(f"Skipped in correlation: {skipped} successes with invalid timestamps.")
 
 
-def build_json_report(log, ratings, correlations, threshold, window_minutes):
+def build_json_report(log, ratings, correlations, settings):
     return {
         "settings": {
-            "failure_threshold": threshold,
-            "window_minutes": window_minutes,
+            **settings,
             "timestamp_assumption": "Traditional syslog timestamps from one calendar year",
         },
         "summary": log["summary"],
