@@ -1,0 +1,30 @@
+2026-12-09T19:53:08.753712+07:00 lab sshd-session[24484]: Invalid user admin from 127.0.0.1 port 57020
+2026-12-09T19:53:12.418365+07:00 lab sshd-session[24484]: pam_unix(sshd:auth): check pass; user unknown
+2026-12-09T19:53:12.418636+07:00 lab sshd-session[24484]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=127.0.0.1 
+2026-12-09T19:53:14.947609+07:00 lab sshd-session[24484]: Failed password for invalid user admin from 127.0.0.1 port 57020 ssh2
+2026-12-09T19:53:17.153988+07:00 lab sshd-session[24484]: Connection closed by invalid user admin 127.0.0.1 port 57020 [preauth]
+2026-12-09T19:53:17.229457+07:00 lab sshd-session[24487]: Invalid user oracle from 127.0.0.1 port 57864
+2026-12-09T19:53:20.398164+07:00 lab sshd-session[24487]: pam_unix(sshd:auth): check pass; user unknown
+2026-12-09T19:53:20.399920+07:00 lab sshd-session[24487]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=127.0.0.1 
+2026-12-09T19:53:21.940337+07:00 lab sshd-session[24487]: Failed password for invalid user oracle from 127.0.0.1 port 57864 ssh2
+2026-12-09T19:53:23.411945+07:00 lab sshd-session[24487]: Connection closed by invalid user oracle 127.0.0.1 port 57864 [preauth]
+2026-12-09T19:53:23.485665+07:00 lab sshd-session[24490]: Invalid user test from 127.0.0.1 port 58714
+2026-12-09T19:53:31.963030+07:00 lab sshd-session[24490]: pam_unix(sshd:auth): check pass; user unknown
+2026-12-09T19:53:31.963441+07:00 lab sshd-session[24490]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=127.0.0.1 
+2026-12-09T19:53:34.280859+07:00 lab sshd-session[24490]: Failed password for invalid user test from 127.0.0.1 port 58714 ssh2
+2026-12-09T19:53:35.839371+07:00 lab sshd-session[24490]: Connection closed by invalid user test 127.0.0.1 port 58714 [preauth]
+2026-12-09T19:53:35.909620+07:00 lab sshd-session[24493]: Invalid user guest from 127.0.0.1 port 33594
+2026-12-09T19:53:40.129394+07:00 lab sshd-session[24493]: pam_unix(sshd:auth): check pass; user unknown
+2026-12-09T19:53:40.129650+07:00 lab sshd-session[24493]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=127.0.0.1 
+2026-12-09T19:53:42.158289+07:00 lab sshd-session[24493]: Failed password for invalid user guest from 127.0.0.1 port 33594 ssh2
+2026-12-09T19:53:43.330345+07:00 lab sshd-session[24493]: Connection closed by invalid user guest 127.0.0.1 port 33594 [preauth]
+2026-12-09T19:53:43.397974+07:00 lab sshd-session[24496]: Invalid user deploy from 127.0.0.1 port 55534
+2026-12-09T19:53:44.386370+07:00 lab sshd-session[24496]: pam_unix(sshd:auth): check pass; user unknown
+2026-12-09T19:53:44.386566+07:00 lab sshd-session[24496]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=127.0.0.1 
+2026-12-09T19:53:46.588413+07:00 lab sshd-session[24496]: Failed password for invalid user deploy from 127.0.0.1 port 55534 ssh2
+2026-12-09T19:53:48.332205+07:00 lab sshd-session[24496]: Connection closed by invalid user deploy 127.0.0.1 port 55534 [preauth]
+2026-12-09T19:53:48.402539+07:00 lab sshd-session[24499]: Invalid user ubuntu from 127.0.0.1 port 55538
+2026-12-09T19:53:50.445107+07:00 lab sshd-session[24499]: pam_unix(sshd:auth): check pass; user unknown
+2026-12-09T19:53:50.445370+07:00 lab sshd-session[24499]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=127.0.0.1 
+2026-12-09T19:53:51.796025+07:00 lab sshd-session[24499]: Failed password for invalid user ubuntu from 127.0.0.1 port 55538 ssh2
+2026-12-09T19:53:52.610188+07:00 lab sshd-session[24499]: Connection closed by invalid user ubuntu 127.0.0.1 port 55538 [preauth]

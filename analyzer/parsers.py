@@ -5,8 +5,9 @@ from datetime import datetime, timedelta
 
 SYSLOG_FORMAT = "%Y %b %d %H:%M:%S"
 
+# Since OpenSSH 9.8 each connection is handled, and logged, by "sshd-session".
 # rsyslog folds identical lines into "message repeated N times: [ ... ]".
-SSHD_PREFIX = r"sshd\[\d+\]: (?:message repeated (?P<repeat>\d+) times: \[ )?"
+SSHD_PREFIX = r"sshd(?:-session)?\[\d+\]: (?:message repeated (?P<repeat>\d+) times: \[ )?"
 
 EVENT_PATTERNS = [
     ("failed", re.compile(
@@ -20,7 +21,7 @@ EVENT_PATTERNS = [
         SSHD_PREFIX + r"Invalid user (?P<user>\S+) from (?P<ip>\S+) port \d+\b"
     )),
     ("preauth_disconnect", re.compile(
-        SSHD_PREFIX + r"Connection closed by authenticating user (?P<user>\S+) "
+        SSHD_PREFIX + r"Connection closed by (?:authenticating|invalid) user (?P<user>\S+) "
         r"(?P<ip>\S+) port \d+ \[preauth\]"
     )),
 ]

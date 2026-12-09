@@ -51,6 +51,20 @@ class ParseLineTest(unittest.TestCase):
             type="preauth_disconnect", user="ubuntu", ip="198.51.100.4",
         )
 
+    def test_openssh_10_session_process(self):
+        self.assertEvent(
+            "2026-12-09T19:53:14.947609+07:00 lab sshd-session[24484]: Failed password for "
+            "invalid user admin from 127.0.0.1 port 57020 ssh2",
+            type="failed", user="admin", ip="127.0.0.1", method="password",
+        )
+
+    def test_connection_closed_by_invalid_user(self):
+        self.assertEvent(
+            "2026-12-09T19:53:17.153988+07:00 lab sshd-session[24484]: Connection closed by "
+            "invalid user admin 127.0.0.1 port 57020 [preauth]",
+            type="preauth_disconnect", user="admin", ip="127.0.0.1",
+        )
+
     def test_repeated_message_keeps_its_count(self):
         self.assertEvent(
             "Dec  9 10:05:00 lab sshd[817]: message repeated 3 times: "

@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 ANALYZER = Path(__file__).resolve().parent.parent / "analyzer" / "analyzer.py"
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
 # Six failures from one IP, two minutes apart: 10:00 to 10:10.
 SLOW_ATTACK = "".join(
@@ -84,6 +85,11 @@ class InputTest(AnalyzerTestCase):
         result = run_analyzer(str(log_path))
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Failed logins: 6", result.stdout)
+
+    def test_real_openssh_10_log(self):
+        # Recorded on Ubuntu 26.04 (OpenSSH 10.2): six wrong passwords for six usernames.
+        result = run_analyzer(str(FIXTURES / "openssh10_spraying.log"))
+        self.assertIn("[HIGH] T1110.003 127.0.0.1: 6 failed logins, 6 usernames", result.stdout)
 
     def test_dash_reads_standard_input(self):
         result = run_analyzer("-", stdin=SLOW_ATTACK)
