@@ -33,14 +33,16 @@ run_auditor() {
 }
 
 check() {
-    local name=$1 passed=$2
+    local name=$1 passed=$2 line
     tests_run=$((tests_run + 1))
     if [ "$passed" = yes ]; then
         echo "ok   $name"
     else
         tests_failed=$((tests_failed + 1))
         echo "FAIL $name"
-        echo "$output" | sed 's/^/     | /'
+        while IFS= read -r line; do
+            echo "     | $line"
+        done <<< "$output"
     fi
 }
 

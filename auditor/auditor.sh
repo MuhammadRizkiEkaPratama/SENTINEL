@@ -318,6 +318,14 @@ print_json_report() {
     printf '\n  ]\n}\n'
 }
 
+print_report() {
+    if [ "$format" = json ]; then
+        print_json_report
+    else
+        print_text_report
+    fi
+}
+
 # Sets the globals output_file and format.
 parse_args() {
     output_file=""
@@ -359,10 +367,10 @@ main() {
     check_permissions
 
     if [ -n "$output_file" ]; then
-        "print_${format}_report" > "$output_file"
+        print_report > "$output_file"
         echo "Report saved to: $output_file"
     else
-        "print_${format}_report"
+        print_report
     fi
     if [ "$(count_level WARNING)" -gt 0 ]; then
         exit "$EXIT_WARNINGS"
