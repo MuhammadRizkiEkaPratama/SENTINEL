@@ -1,6 +1,7 @@
-"""Print the analysis to the terminal and save it as JSON."""
+"""Print the analysis to the terminal and save it as JSON, CSV, or a ufw blocklist."""
 
 import csv
+import ipaddress
 import json
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -144,6 +145,32 @@ def write_csv_report(output_path, log_files, ratings):
         writer.writerows(sort_by_severity(ratings))
 
     write_report(output_path, log_files, write_rows)
+
+
+def blocklist_line(rating):
+    """A ufw command for one HIGH IP, or a comment that says why it is left out."""
+    try:
+        address = ipaddress.ip_address(rating["ip"])
+    except ValueError:
+        # With UseDNS on, sshd logs a host name that the attacker's DNS chooses. Only
+        # checked addresses go into a command, so log text can never run as a command.
+        return f"# Skipped {rating['ip']}: not an IP address"
+    if address.is_loopback:
+        return f"# Skipped {address}: loopback address; blocking it would cut off this host"
+    # "prepend" puts the rule above every "allow" rule, such as the one for SSH.
+    return f"ufw prepend deny from {address} comment 'SENTINEL {rating['mitre']}'"
+
+
+def write_blocklist(output_path, log_files, ratings):
+    high = [rating for rating in ratings if rating["severity"] == "HIGH"]
+    lines = [
+        "#!/bin/sh",
+        "# SENTINEL blocklist (dry run). Nothing has been blocked.",
+        "# Review every line, then run: sudo sh THIS_FILE",
+    ]
+    lines += [blocklist_line(rating) for rating in high] or ["# No HIGH IP to block."]
+    text = "\n".join(lines) + "\n"
+    write_report(output_path, log_files, lambda report_file: report_file.write(text))
 
 
 def write_report(output_path, log_files, write_content):

@@ -163,6 +163,37 @@ class OutputTest(AnalyzerTestCase):
         self.assertIn("Error writing CSV report: output path must point to a regular file",
                       result.stderr)
 
+    def test_blocklist_has_ufw_commands_for_high_ips_only(self):
+        attack = self.write_log(
+            "attack.log", failures("198.51.100.1", 6) + failures("192.0.2.2", 3)
+        )
+        blocklist = self.folder / "block.sh"
+        result = run_analyzer(attack, "--blocklist", str(blocklist))
+        self.assertIn(f"Blocklist saved to: {blocklist}", result.stdout)
+        lines = blocklist.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(lines[0], "#!/bin/sh")
+        self.assertEqual(
+            [line for line in lines if not line.startswith("#")],
+            ["ufw prepend deny from 198.51.100.1 comment 'SENTINEL T1110.001'"],
+        )
+
+    def test_blocklist_never_puts_log_text_into_a_command(self):
+        # With UseDNS on, sshd logs the host name that the attacker's own DNS returns.
+        attack = self.write_log(
+            "attack.log", failures("evil.example;reboot", 6) + failures("127.0.0.1", 6)
+        )
+        blocklist = self.folder / "block.sh"
+        run_analyzer(attack, "--blocklist", str(blocklist))
+        text = blocklist.read_text(encoding="utf-8")
+        self.assertNotIn("\nufw", text)
+        self.assertIn("# Skipped evil.example;reboot: not an IP address\n", text)
+        self.assertIn("# Skipped 127.0.0.1: loopback address", text)
+
+    def test_blocklist_without_high_ips_blocks_nothing(self):
+        blocklist = self.folder / "block.sh"
+        run_analyzer(self.log_path, "--blocklist", str(blocklist))
+        self.assertIn("# No HIGH IP to block.\n", blocklist.read_text(encoding="utf-8"))
+
     def test_events_are_printed_only_with_verbose(self):
         event_line = "Failed SSH login: user=root, ip=192.0.2.2"
         self.assertNotIn(event_line, run_analyzer(self.log_path).stdout)
@@ -214,7 +245,8 @@ class BadOptionTest(AnalyzerTestCase):
             (["--since", "2026-12-10", "--until", "2026-12-09"], "--since must be earlier"),
             (["--top", "0"], "--top must be at least 1"),
             (["--allow", "10.0.0.300"], "invalid network '10.0.0.300'"),
-            (["--output", "out", "--csv", "out"], "--output and --csv must be different files"),
+            (["--output", "out", "--csv", "out"], "--output, --csv, and --blocklist must be"),
+            (["--csv", "out", "--blocklist", "out"], "--output, --csv, and --blocklist must be"),
         ]
         for options, message in cases:
             with self.subTest(options=options):

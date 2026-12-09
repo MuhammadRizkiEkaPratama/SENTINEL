@@ -189,6 +189,7 @@ sudo ./sentinel.sh -o report.md                    # also save a Markdown report
 sudo ./sentinel.sh -b /root/sentinel-baseline.json # compare with the first run
 sudo ./sentinel.sh -- --since 2026-12-01           # only events from 1 December
 sudo ./sentinel.sh -- --allow 192.168.1.0/24       # ignore logins from the home network
+sudo ./sentinel.sh -- --blocklist block.sh         # write ufw commands for HIGH IPs
 journalctl -u ssh | sudo ./sentinel.sh --log -     # hosts that keep logs only in journald
 ```
 
@@ -220,6 +221,7 @@ python3 analyzer/analyzer.py [OPTIONS] LOG_FILE [LOG_FILE ...]
   -v, --verbose     Also print every login event and every isolated failure
   -o, --output FILE Save the analysis to a JSON file
   --csv FILE        Save the rating of each IP to a CSV file
+  --blocklist FILE  Save ufw commands that block the HIGH IPs; nothing is blocked
 ```
 
 The CSV file has one row per IP, most severe first, and opens in any spreadsheet program:
@@ -228,6 +230,23 @@ The CSV file has one row per IP, most severe first, and opens in any spreadsheet
 ip,severity,mitre,peak_failures,peak_usernames,reason
 127.0.0.1,HIGH,T1110.003,6,6,many usernames tried
 ```
+
+`--blocklist` is a dry run: it writes a shell script for you to review and nothing is
+blocked until you run it yourself with `sudo sh FILE`. Each HIGH IP gets one line. For
+`tests/fixtures/sample_auth.log`:
+
+```text
+#!/bin/sh
+# SENTINEL blocklist (dry run). Nothing has been blocked.
+# Review every line, then run: sudo sh THIS_FILE
+ufw prepend deny from 192.0.2.40 comment 'SENTINEL T1110.001'
+```
+
+`prepend` puts the rule above every `allow` rule, such as the one that opens SSH; a plain
+`ufw deny` would be added below it and never match. Loopback addresses are left out, because
+blocking them cuts off the host itself. When sshd logs a host name instead of an address
+(`UseDNS yes`), it is written as a comment only: the attacker controls that name, so it never
+goes into a command.
 
 Log files ending in `.gz` are decompressed, and `-` reads standard input. Several files are
 read as one log, so rotated logs can be passed together:
@@ -284,7 +303,8 @@ Tested on Ubuntu 26.04 (WSL2) with Python 3.14, Bash 5.3, and OpenSSH 10.2.
 
 - It checks one host, once. It does not watch logs in real time and has no central server
   or dashboard.
-- It reports attacks but does not block IP addresses.
+- It reports attacks but does not block IP addresses. `--blocklist` only writes the commands.
+  The blocklist uses ufw. Hosts that use nftables or iptables without ufw need their own rules.
 - It reads OpenSSH logs only. Other services (web servers, FTP) are not covered.
 - Syslog timestamps have no year. The analyzer guesses it from today's date, or uses
   `--year`. ISO 8601 timestamps do not need a guess.

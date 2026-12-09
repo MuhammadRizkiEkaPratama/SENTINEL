@@ -16,6 +16,7 @@ from reports import (
     print_event,
     print_failure_ratings,
     print_summary,
+    write_blocklist,
     write_csv_report,
     write_json_report,
 )
@@ -120,13 +121,21 @@ def build_arg_parser():
         "--top", type=int, default=DEFAULT_TOP,
         help="IPs and usernames to list by failed logins (default: %(default)s)",
     )
+    add_output_options(parser)
+    return parser
+
+
+def add_output_options(parser):
     parser.add_argument(
         "-v", "--verbose", action="store_true",
         help="Also print every login event and every isolated failure",
     )
     parser.add_argument("-o", "--output", type=Path, help="Save the analysis to a JSON file")
     parser.add_argument("--csv", type=Path, help="Save the rating of each IP to a CSV file")
-    return parser
+    parser.add_argument(
+        "--blocklist", type=Path,
+        help="Save ufw commands that block the HIGH IPs to a file; nothing is blocked",
+    )
 
 
 def build_settings(parser, args):
@@ -143,8 +152,9 @@ def build_settings(parser, args):
         parser.error("--since must be earlier than --until")
     if args.top < 1:
         parser.error("--top must be at least 1")
-    if args.output and args.output == args.csv:
-        parser.error("--output and --csv must be different files")
+    outputs = [path for path in (args.output, args.csv, args.blocklist) if path is not None]
+    if len(set(outputs)) < len(outputs):
+        parser.error("--output, --csv, and --blocklist must be different files")
     return {
         "failure_threshold": args.threshold,
         "spray_user_threshold": args.spray_users,
@@ -251,8 +261,9 @@ def read_log_files(parser, args, settings):
 
 def save_reports(parser, args, report, ratings):
     saves = (
-        ("JSON", args.output, write_json_report, report),
-        ("CSV", args.csv, write_csv_report, ratings),
+        ("JSON report", args.output, write_json_report, report),
+        ("CSV report", args.csv, write_csv_report, ratings),
+        ("Blocklist", args.blocklist, write_blocklist, ratings),
     )
     for kind, path, write, content in saves:
         if path is None:
@@ -260,8 +271,8 @@ def save_reports(parser, args, report, ratings):
         try:
             write(path, args.log_files, content)
         except (OSError, ValueError) as error:
-            parser.exit(EXIT_ERROR, f"Error writing {kind} report: {error}\n")
-        print(f"{kind} report saved to: {path}")
+            parser.exit(EXIT_ERROR, f"Error writing {kind}: {error}\n")
+        print(f"{kind} saved to: {path}")
 
 
 def main():
