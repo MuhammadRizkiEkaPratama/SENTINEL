@@ -13,6 +13,13 @@ EXIT_FINDINGS = 1
 EXIT_ERROR = 2
 TOP_IPS = 10
 
+# Top-level fields each input must have, and how to make a correct file.
+AUDIT_FIELDS = ("generated", "host", "summary", "results")
+SSH_FIELDS = ("summary", "failure_severity_by_ip", "successful_login_correlations",
+              "failed_logins_by_ip")
+AUDIT_HELP = "bash auditor/auditor.sh --json --output FILE"
+SSH_HELP = "python3 analyzer/analyzer.py LOG --output FILE"
+
 
 def collect_findings(audit, ssh):
     """List what needs action: HIGH log alerts first, then audit warnings."""
@@ -141,11 +148,17 @@ def markdown_appendix(audit, ssh):
     return lines
 
 
-def read_json(parser, path, kind):
+def read_json(parser, path, kind, fields, how_to_make):
+    """Load one input file and stop with exit code 2 if it is not the expected report."""
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        report = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
-        parser.exit(EXIT_ERROR, f"Error reading {kind}: {error}\n")
+        parser.exit(EXIT_ERROR, f"Error reading {kind} {path}: {error}\n")
+    missing = [field for field in fields if not isinstance(report, dict) or field not in report]
+    if missing:
+        parser.exit(EXIT_ERROR, f"Error: {path} is not a valid {kind} (no \"{missing[0]}\" "
+                                f"field). Make one with: {how_to_make}\n")
+    return report
 
 
 def save_text(parser, path, text, kind):
@@ -165,11 +178,11 @@ def main():
                         help="Audit JSON to compare with; saved from this audit if missing")
     args = parser.parse_args()
 
-    audit = read_json(parser, args.audit_json, "a report")
-    ssh = read_json(parser, args.ssh_json, "a report")
+    audit = read_json(parser, args.audit_json, "host audit", AUDIT_FIELDS, AUDIT_HELP)
+    ssh = read_json(parser, args.ssh_json, "SSH log report", SSH_FIELDS, SSH_HELP)
     baseline = None
     if args.baseline is not None and args.baseline.exists():
-        baseline = read_json(parser, args.baseline, "baseline")
+        baseline = read_json(parser, args.baseline, "baseline", AUDIT_FIELDS, AUDIT_HELP)
 
     findings = collect_findings(audit, ssh)
     print(render_text(audit, ssh, findings, baseline), end="")

@@ -152,6 +152,17 @@ run_auditor
 expect "Match blocks are skipped" "[PASS]    SSH-02 PasswordAuthentication is no" 0
 
 setup
+printf 'PasswordAuthentication no\nMaxAuthTries 3\n' > "$fake/sshd_config"
+run_auditor
+expect "PermitRootLogin default" \
+    "[INFO]    SSH-01 PermitRootLogin is not set (OpenSSH default: no password login for root)" 0
+
+setup
+printf 'PermitRootLogin no\nPasswordAuthentication no\nMaxAuthTries 5\n' > "$fake/sshd_config"
+run_auditor
+expect "MaxAuthTries above 4" "[WARNING] SSH-04 MaxAuthTries is 5; 4 or fewer is recommended" 1
+
+setup
 printf 'PermitRootLogin no\nPasswordAuthentication no\n' > "$fake/sshd_config"
 run_auditor
 expect "MaxAuthTries default is too high" "MaxAuthTries is not set (default 6)" 1
@@ -233,6 +244,12 @@ setup
 set_sysctl net.ipv4.ip_forward 1
 run_auditor --json
 expect "index in JSON" '"hardening_index": 93}' 1
+
+# An unreadable passwd file must stop the audit, not give a PASS for USR-01.
+setup
+rm "$fake/passwd"
+run_auditor
+expect "missing passwd file is an error" "Error: cannot read $fake/passwd" 2
 
 setup
 run_auditor --bogus

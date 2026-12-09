@@ -24,6 +24,11 @@ EXIT_ERROR=2
 # CIS benchmarks recommend that passwords expire after 365 days or fewer.
 MAX_PASSWORD_DAYS=365
 
+# CIS benchmarks recommend 4 or fewer authentication attempts per SSH connection.
+# OpenSSH allows 6 when MaxAuthTries is not set.
+MAX_AUTH_TRIES=4
+SSHD_DEFAULT_MAX_AUTH_TRIES=6
+
 # Kernel settings and the values CIS benchmarks recommend for a host that is not a router.
 KERNEL_SETTINGS=(
     "net.ipv4.ip_forward 0"
@@ -34,7 +39,7 @@ KERNEL_SETTINGS=(
     "kernel.randomize_va_space 2"
 )
 
-# Programs that GTFOBins (https://gtfobins.github.io) lists as able to start a shell,
+# Programs that GTFOBins (https://gtfobins.org) lists as able to start a shell,
 # read, or write any file when they have the SUID bit.
 GTFOBINS_SUID=(
     bash sh dash zsh ksh csh env find awk gawk mawk perl python php lua node
@@ -124,6 +129,11 @@ check_system() {
 check_accounts() {
     current_section=accounts
     local user extra_uid0 regular_users no_password sudo_members
+    # Without this file USR-01 and USR-03 would find nothing and report a false PASS.
+    if [ ! -r "$PASSWD_FILE" ]; then
+        echo "Error: cannot read $PASSWD_FILE; the account checks need it" >&2
+        exit "$EXIT_ERROR"
+    fi
     extra_uid0=$(awk -F: '$3 == 0 && $1 != "root" {print $1}' "$PASSWD_FILE")
     if [ -z "$extra_uid0" ]; then
         report PASS USR-01 "Only root has UID 0"
@@ -172,24 +182,28 @@ check_sudo_rules() {
     fi
 }
 
-check_password_policy() {
+check_password_age() {
     current_section=accounts
-    local max_days mode
+    local max_days
     if [ ! -r "$LOGIN_DEFS" ]; then
         report INFO PWD-01 "Cannot read $LOGIN_DEFS (password age not checked)"
-    else
-        # Comment lines start with "#", so their first field never matches.
-        max_days=$(awk '$1 == "PASS_MAX_DAYS" {print $2; exit}' "$LOGIN_DEFS")
-        if [ -z "$max_days" ]; then
-            report WARNING PWD-01 "PASS_MAX_DAYS is not set (passwords never expire)"
-        elif [[ "$max_days" =~ ^[0-9]+$ ]] && [ "$max_days" -le "$MAX_PASSWORD_DAYS" ]; then
-            report PASS PWD-01 "PASS_MAX_DAYS is $max_days"
-        else
-            report WARNING PWD-01 \
-                "PASS_MAX_DAYS is $max_days; $MAX_PASSWORD_DAYS or fewer is recommended"
-        fi
+        return
     fi
+    # Comment lines start with "#", so their first field never matches.
+    max_days=$(awk '$1 == "PASS_MAX_DAYS" {print $2; exit}' "$LOGIN_DEFS")
+    if [ -z "$max_days" ]; then
+        report WARNING PWD-01 "PASS_MAX_DAYS is not set (passwords never expire)"
+    elif [[ "$max_days" =~ ^[0-9]+$ ]] && [ "$max_days" -le "$MAX_PASSWORD_DAYS" ]; then
+        report PASS PWD-01 "PASS_MAX_DAYS is $max_days"
+    else
+        report WARNING PWD-01 \
+            "PASS_MAX_DAYS is $max_days; $MAX_PASSWORD_DAYS or fewer is recommended"
+    fi
+}
 
+check_shadow_mode() {
+    current_section=accounts
+    local mode
     if [ ! -e "$SHADOW_FILE" ]; then
         report INFO PWD-02 "Not found: $SHADOW_FILE"
         return
@@ -287,12 +301,13 @@ check_ssh() {
 }
 
 check_ssh_settings() {
-    local value
+    local value default_text
     value=$(ssh_setting PermitRootLogin)
     case "$value" in
         no) report PASS SSH-01 "PermitRootLogin is no" ;;
         yes) report WARNING SSH-01 "PermitRootLogin is yes (root can log in with a password)" ;;
-        "") report INFO SSH-01 "PermitRootLogin is not set (OpenSSH default: keys only)" ;;
+        "") report INFO SSH-01 \
+                "PermitRootLogin is not set (OpenSSH default: no password login for root)" ;;
         *) report INFO SSH-01 "PermitRootLogin is $value" ;;
     esac
 
@@ -311,13 +326,13 @@ check_ssh_settings() {
         report PASS SSH-03 "PermitEmptyPasswords is ${value:-not set (default no)}"
     fi
 
-    # CIS benchmarks recommend 4 or fewer authentication attempts per connection.
+    default_text="not set (default $SSHD_DEFAULT_MAX_AUTH_TRIES)"
     value=$(ssh_setting MaxAuthTries)
-    if [[ "$value" =~ ^[0-9]+$ ]] && [ "$value" -le 4 ]; then
+    if [[ "$value" =~ ^[0-9]+$ ]] && [ "$value" -le "$MAX_AUTH_TRIES" ]; then
         report PASS SSH-04 "MaxAuthTries is $value"
     else
         report WARNING SSH-04 \
-            "MaxAuthTries is ${value:-not set (default 6)}; 4 or fewer is recommended"
+            "MaxAuthTries is ${value:-$default_text}; $MAX_AUTH_TRIES or fewer is recommended"
     fi
 }
 
@@ -522,7 +537,8 @@ main() {
     check_system
     check_accounts
     check_sudo_rules
-    check_password_policy
+    check_password_age
+    check_shadow_mode
     check_firewall
     check_open_ports
     check_ssh

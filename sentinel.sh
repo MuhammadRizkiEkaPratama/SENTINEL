@@ -21,7 +21,8 @@ Options:
                     if FILE does not exist, save this audit there
   --              Pass the rest to analyzer.py, for example: -- --since 2026-12-01
 
-Run with sudo for a full audit; /etc/sudoers and /var/log/auth.log need root.
+Run with sudo for a full audit: /etc/sudoers can only be read by root,
+and /var/log/auth.log by root or the adm group.
 
 Exit codes:
   0  No HIGH or WARNING findings
@@ -54,6 +55,12 @@ parse_args() {
             -b|--baseline) need_value "$@"; report_options+=(--baseline "$2"); shift 2 ;;
             --) shift; analyzer_options=("$@"); break ;;
             *) fail "unknown option: $1 (try ./sentinel.sh --help)" ;;
+        esac
+    done
+    # The analyzer would print its help into the discarded output and write no report.
+    for option in "${analyzer_options[@]}"; do
+        case "$option" in
+            -h|--help) fail "for the analyzer options run: python3 analyzer/analyzer.py --help" ;;
         esac
     done
 }

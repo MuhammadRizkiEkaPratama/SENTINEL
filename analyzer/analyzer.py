@@ -255,7 +255,8 @@ def read_log_files(parser, args, settings):
         except (OSError, EOFError) as error:
             # strerror is the reason alone; the full OSError message repeats the path.
             reason = getattr(error, "strerror", None) or error
-            parser.exit(EXIT_ERROR, f"Error reading {path}: {reason}\n")
+            hint = " (try sudo)" if isinstance(error, PermissionError) else ""
+            parser.exit(EXIT_ERROR, f"Error reading {path}: {reason}{hint}\n")
     return log
 
 

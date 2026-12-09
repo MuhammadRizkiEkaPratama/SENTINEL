@@ -2,6 +2,7 @@
 
 import csv
 import gzip
+import os
 import subprocess
 import sys
 import tempfile
@@ -134,6 +135,16 @@ def failures(ip_address, count):
         f"from {ip_address} port 22 ssh2\n"
         for second in range(count)
     )
+
+
+@unittest.skipIf(os.geteuid() == 0, "root can read any file")
+class PermissionTest(AnalyzerTestCase):
+    def test_unreadable_log_suggests_sudo(self):
+        path = self.write_log("auth.log", SLOW_ATTACK)
+        Path(path).chmod(0)
+        result = run_analyzer(path)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn(f"Error reading {path}: Permission denied (try sudo)", result.stderr)
 
 
 class OutputTest(AnalyzerTestCase):

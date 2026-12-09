@@ -1,5 +1,6 @@
 """Tests for the combined report and the sentinel.sh entry point."""
 
+import json
 import os
 import subprocess
 import sys
@@ -198,11 +199,82 @@ class SentinelScriptTest(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn("Error reading baseline", result.stderr)
 
+    def test_analyzer_help_is_refused(self):
+        result = self.run_sentinel(self.SAFE_SSH, "--log", str(FIXTURES / "sample_auth.log"),
+                                   "--", "--help")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("python3 analyzer/analyzer.py --help", result.stderr)
+        self.assertNotIn("ssh.json", result.stderr)
+
     def test_tool_errors_exit_2(self):
         result = self.run_sentinel(self.SAFE_SSH, "--log", str(self.folder / "missing.log"))
         self.assertEqual(result.returncode, 2)
         self.assertIn("No such file or directory", result.stderr)
         self.assertEqual(result.stdout, "")
+
+
+class CombinedReportInputTest(unittest.TestCase):
+    """Wrong input files must give exit code 2 and name the file, never a traceback."""
+
+    AUDIT = {
+        "generated": "2026-12-10 10:00:00",
+        "host": "lab",
+        "summary": {"pass": 1, "warning": 0, "info": 0, "hardening_index": 100},
+        "results": [],
+    }
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.audit = self.write("audit.json", json.dumps(self.AUDIT))
+        self.ssh = self.folder / "ssh.json"
+        subprocess.run(
+            [sys.executable, str(ROOT / "analyzer" / "analyzer.py"),
+             str(FIXTURES / "sample_auth.log"), "--year", "2026", "--output", str(self.ssh)],
+            capture_output=True, check=False,
+        )
+
+    def write(self, name, text):
+        path = self.folder / name
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def combine(self, *args):
+        return subprocess.run(
+            [sys.executable, str(ROOT / "analyzer" / "combined_report.py"), *map(str, args)],
+            capture_output=True, text=True,
+        )
+
+    def test_valid_files_work(self):
+        result = self.combine(self.audit, self.ssh)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("SENTINEL report  host=lab", result.stdout)
+
+    def test_json_without_audit_fields_exits_2(self):
+        empty = self.write("empty.json", "{}")
+        result = self.combine(empty, self.ssh)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn(f"{empty} is not a valid host audit", result.stderr)
+        self.assertIn("auditor.sh --json", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+    def test_ssh_report_as_baseline_exits_2(self):
+        result = self.combine(self.audit, self.ssh, "--baseline", self.ssh)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn(f"{self.ssh} is not a valid baseline", result.stderr)
+        self.assertEqual(result.stdout, "")
+
+    def test_audit_as_ssh_report_exits_2(self):
+        result = self.combine(self.audit, self.audit)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn(f"{self.audit} is not a valid SSH log report", result.stderr)
+
+    def test_bad_json_names_the_file(self):
+        broken = self.write("broken.json", "not json")
+        result = self.combine(broken, self.ssh)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn(f"Error reading host audit {broken}:", result.stderr)
 
 
 if __name__ == "__main__":
