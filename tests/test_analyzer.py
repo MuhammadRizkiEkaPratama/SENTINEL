@@ -1,5 +1,6 @@
-"""Command-line tests: options, time filters, and error messages."""
+"""Command-line tests: options, input files, and error messages."""
 
+import gzip
 import subprocess
 import sys
 import tempfile
@@ -16,40 +17,85 @@ SLOW_ATTACK = "".join(
 )
 
 
-def run_analyzer(log_text, *options):
-    with tempfile.TemporaryDirectory() as tmp:
-        log_path = Path(tmp) / "auth.log"
-        log_path.write_text(log_text, encoding="utf-8")
-        return subprocess.run(
-            [sys.executable, str(ANALYZER), str(log_path), "--year", "2026", *options],
-            capture_output=True, text=True,
-        )
+def run_analyzer(*args, stdin=None):
+    return subprocess.run(
+        [sys.executable, str(ANALYZER), *args, "--year", "2026"],
+        input=stdin, capture_output=True, text=True,
+    )
 
 
-class WindowTest(unittest.TestCase):
+class AnalyzerTestCase(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+
+    def write_log(self, name, text):
+        path = self.folder / name
+        if name.endswith(".gz"):
+            with gzip.open(path, "wt", encoding="utf-8") as log_file:
+                log_file.write(text)
+        else:
+            path.write_text(text, encoding="utf-8")
+        return str(path)
+
+
+class WindowTest(AnalyzerTestCase):
     def test_default_window_misses_a_slow_attack(self):
-        self.assertIn("3 failed logins", run_analyzer(SLOW_ATTACK).stdout)
+        result = run_analyzer(self.write_log("auth.log", SLOW_ATTACK))
+        self.assertIn("3 failed logins", result.stdout)
 
     def test_wider_window_catches_it(self):
-        result = run_analyzer(SLOW_ATTACK, "--window", "10")
+        result = run_analyzer(self.write_log("auth.log", SLOW_ATTACK), "--window", "10")
         self.assertIn("[HIGH] T1110.001 203.0.113.7: 6 failed logins", result.stdout)
 
 
-class TimeRangeTest(unittest.TestCase):
+class TimeRangeTest(AnalyzerTestCase):
     def test_since_and_until_keep_only_events_inside(self):
         result = run_analyzer(
-            SLOW_ATTACK, "--since", "2026-12-09 10:02", "--until", "2026-12-09 10:06"
+            self.write_log("auth.log", SLOW_ATTACK),
+            "--since", "2026-12-09 10:02", "--until", "2026-12-09 10:06",
         )
         self.assertIn("Failed logins: 2", result.stdout)
         self.assertIn("Events outside --since/--until: 4", result.stdout)
 
     def test_until_with_only_a_date_includes_that_whole_day(self):
-        result = run_analyzer(SLOW_ATTACK, "--until", "2026-12-09")
+        result = run_analyzer(self.write_log("auth.log", SLOW_ATTACK), "--until", "2026-12-09")
         self.assertIn("Failed logins: 6", result.stdout)
 
 
-class BadOptionTest(unittest.TestCase):
+class InputTest(AnalyzerTestCase):
+    def test_rotated_logs_are_read_as_one(self):
+        # logrotate keeps the newest lines in auth.log and older ones in auth.log.1.gz.
+        lines = SLOW_ATTACK.splitlines(keepends=True)
+        result = run_analyzer(
+            self.write_log("auth.log", "".join(lines[3:])),
+            self.write_log("auth.log.1.gz", "".join(lines[:3])),
+            "--window", "10",
+        )
+        self.assertIn("[HIGH] T1110.001 203.0.113.7: 6 failed logins", result.stdout)
+
+    def test_dash_reads_standard_input(self):
+        result = run_analyzer("-", stdin=SLOW_ATTACK)
+        self.assertIn("Failed logins: 6", result.stdout)
+
+    def test_unreadable_input_names_the_file(self):
+        not_compressed = self.folder / "plain.gz"
+        not_compressed.write_text("Dec  9 10:00:00 lab sshd[1]: x\n", encoding="utf-8")
+        cases = [
+            (self.folder / "missing.log", "No such file or directory"),
+            (not_compressed, "Not a gzipped file"),
+        ]
+        for path, message in cases:
+            with self.subTest(file=path.name):
+                result = run_analyzer(str(path))
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(f"Error reading {path}: {message}", result.stderr)
+
+
+class BadOptionTest(AnalyzerTestCase):
     def test_bad_options_exit_with_a_clear_message(self):
+        log_path = self.write_log("auth.log", SLOW_ATTACK)
         cases = [
             (["--window", "0"], "--window must be at least 1 minute"),
             (["--since", "yesterday"], "invalid time 'yesterday'"),
@@ -57,7 +103,7 @@ class BadOptionTest(unittest.TestCase):
         ]
         for options, message in cases:
             with self.subTest(options=options):
-                result = run_analyzer(SLOW_ATTACK, *options)
+                result = run_analyzer(log_path, *options)
                 self.assertEqual(result.returncode, 2)
                 self.assertIn(message, result.stderr)
 

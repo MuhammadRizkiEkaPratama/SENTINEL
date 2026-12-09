@@ -1,6 +1,9 @@
-"""SENTINEL analyzer: read an SSH authentication log and report suspicious logins."""
+"""SENTINEL analyzer: read SSH authentication logs and report suspicious logins."""
 
 import argparse
+import gzip
+import sys
+from contextlib import nullcontext
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -59,8 +62,11 @@ def parse_until(text):
 
 
 def build_arg_parser():
-    parser = argparse.ArgumentParser(description="Read an SSH log file.")
-    parser.add_argument("log_file", help="Path to the log file")
+    parser = argparse.ArgumentParser(description="Read SSH authentication logs.")
+    parser.add_argument(
+        "log_files", nargs="+", metavar="LOG_FILE",
+        help="Log file to read; .gz files are decompressed, - reads standard input",
+    )
     parser.add_argument(
         "--threshold",
         type=int,
@@ -142,15 +148,27 @@ def record_event(log, event):
         log[timeline].setdefault(ip_address, []).extend([(timestamp, user)] * count)
 
 
-def read_log(lines, settings):
-    """Count SSH login events and collect their timestamps by source IP."""
-    log = {
+def open_log(path):
+    if path == "-":
+        # Leave standard input open; it does not belong to this program.
+        return nullcontext(sys.stdin)
+    if path.endswith(".gz"):
+        return gzip.open(path, "rt", encoding="utf-8")
+    return open(path, encoding="utf-8")
+
+
+def empty_log():
+    return {
         "summary": dict.fromkeys(SUMMARY_KEYS, 0),
         "failed_by_ip": {},
         "failed_by_user": {},
         "failures_by_ip": {},
         "successes_by_ip": {},
     }
+
+
+def read_log(lines, settings, log):
+    """Add the SSH login events in lines to the counters in log."""
     summary = log["summary"]
     for line in lines:
         if not line.strip():
@@ -164,7 +182,6 @@ def read_log(lines, settings):
         else:
             print_event(event)
             record_event(log, event)
-    return log
 
 
 def main():
@@ -172,15 +189,18 @@ def main():
     args = parser.parse_args()
     settings = build_settings(parser, args)
 
-    try:
-        with open(args.log_file, encoding="utf-8") as log_file:
-            log = read_log(log_file, settings)
-    except (OSError, UnicodeError) as error:
-        # Report input errors as a short CLI message without a traceback.
-        parser.exit(1, f"Error reading log file: {error}\n")
+    log = empty_log()
+    for path in args.log_files:
+        try:
+            with open_log(path) as log_file:
+                read_log(log_file, settings, log)
+        except (OSError, UnicodeError, EOFError) as error:
+            # strerror is the reason alone; the full OSError message repeats the path.
+            reason = getattr(error, "strerror", None) or error
+            parser.exit(1, f"Error reading {path}: {reason}\n")
     summary = log["summary"]
     if summary["non_empty_lines"] == 0:
-        parser.exit(1, "Error: log file has no non-empty lines.\n")
+        parser.exit(1, "Error: the input has no non-empty lines.\n")
 
     ratings = rate_failures_by_ip(log["failures_by_ip"], settings)
     correlations = find_success_after_failures(
@@ -194,7 +214,7 @@ def main():
     if args.output is not None:
         report = build_json_report(log, ratings, correlations, settings)
         try:
-            write_json_report(args.output, args.log_file, report)
+            write_json_report(args.output, args.log_files, report)
         except (OSError, ValueError) as error:
             parser.exit(1, f"Error writing JSON report: {error}\n")
         print(f"JSON report saved to: {args.output}")

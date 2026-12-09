@@ -102,10 +102,12 @@ def build_json_report(log, ratings, correlations, settings):
     }
 
 
-def write_json_report(output_path, log_file, report):
-    """Write a complete report without overwriting the input log."""
-    if output_path.exists() and output_path.samefile(log_file):
-        raise ValueError("output path must differ from the input log")
+def write_json_report(output_path, log_files, report):
+    """Write a complete report without overwriting an input log."""
+    if output_path.exists() and any(
+        path != "-" and output_path.samefile(path) for path in log_files
+    ):
+        raise ValueError("output path must differ from the input logs")
     if output_path.exists() and not output_path.is_file():
         raise ValueError("output path must point to a regular file")
 
