@@ -42,7 +42,11 @@ def summary_lines(audit, ssh):
     )
     if log["allowed_events"]:
         ssh_log += f", {log['allowed_events']} events from --allow networks"
-    return f"PASS {counts['pass']}, WARNING {counts['warning']}, INFO {counts['info']}", ssh_log
+    host_audit = (
+        f"PASS {counts['pass']}, WARNING {counts['warning']}, INFO {counts['info']}, "
+        f"index {counts['hardening_index']}/100"
+    )
+    return host_audit, ssh_log
 
 
 def exit_message(findings):

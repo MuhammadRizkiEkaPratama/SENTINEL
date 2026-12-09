@@ -218,6 +218,23 @@ else
 fi
 
 setup
+run_auditor
+expect "no warnings give index 100" "Hardening index: 100/100" 0
+
+# The clean host has 14 PASS results. Here two become WARNING: 12 / 14 = 85.7, so 86.
+setup
+printf 'PASS_MAX_DAYS 99999\n' > "$fake/login.defs"
+set_sysctl net.ipv4.ip_forward 1
+run_auditor
+expect "index is the PASS share" "Hardening index: 86/100" 1
+
+# 13 PASS and 1 WARNING: 13 / 14 = 92.9, so 93.
+setup
+set_sysctl net.ipv4.ip_forward 1
+run_auditor --json
+expect "index in JSON" '"hardening_index": 93}' 1
+
+setup
 run_auditor --bogus
 expect "unknown option" "Error: unknown option: --bogus" 2
 setup

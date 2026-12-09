@@ -9,14 +9,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "analyzer"))
-from combined_report import collect_findings, render_markdown  # noqa: E402
+from combined_report import collect_findings, render_markdown, render_text  # noqa: E402
 
 FIXTURES = ROOT / "tests" / "fixtures"
 
 AUDIT = {
     "generated": "2026-12-09 10:00:00",
     "host": "lab",
-    "summary": {"pass": 1, "warning": 1, "info": 0},
+    "summary": {"pass": 1, "warning": 1, "info": 0, "hardening_index": 50},
     "results": [
         {"section": "ssh", "id": "SSH-01", "level": "PASS",
          "message": "PermitRootLogin is no", "details": []},
@@ -58,6 +58,10 @@ class CombinedReportTest(unittest.TestCase):
         # Inside a code block a "|" is plain text and stays as it is.
         self.assertIn("```\n/srv/a|b.txt\n```", markdown)
         self.assertIn("| 203.0.113.7 | 6 |", markdown)
+
+    def test_summary_shows_hardening_index(self):
+        text = render_text(AUDIT, SSH, collect_findings(AUDIT, SSH))
+        self.assertIn("Host audit  PASS 1, WARNING 1, INFO 0, index 50/100", text)
 
 
 def fake_host(folder, sshd_config):

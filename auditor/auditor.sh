@@ -97,6 +97,17 @@ count_level() {
     echo "$count"
 }
 
+# Share of PASS among PASS and WARNING results, rounded, from 0 to 100. INFO results
+# are left out: they mean "not checked" or "for information", not good or bad.
+# USR-01 is always PASS or WARNING, so the total is never 0.
+hardening_index() {
+    local pass warning total
+    pass=$(count_level PASS)
+    warning=$(count_level WARNING)
+    total=$((pass + warning))
+    echo $(((pass * 100 + total / 2) / total))
+}
+
 check_system() {
     current_section=system
     local os_name="Unknown (/etc/os-release not found)"
@@ -420,6 +431,7 @@ print_text_report() {
     echo "PASS:          $(count_level PASS)"
     echo "WARNING:       $(count_level WARNING)"
     echo "INFO:          $(count_level INFO)"
+    echo "Hardening index: $(hardening_index)/100"
     echo "Total results: ${#result_levels[@]}"
 }
 
@@ -451,8 +463,10 @@ print_json_report() {
     local item='{"section": "%s", "id": "%s", "level": "%s", "message": "%s", "details": [%s]}'
     printf '{\n  "generated": "%s",\n  "host": "%s",\n' \
         "$generated_at" "$(json_escape "$(hostname)")"
-    printf '  "summary": {"pass": %d, "warning": %d, "info": %d},\n  "results": [\n' \
-        "$(count_level PASS)" "$(count_level WARNING)" "$(count_level INFO)"
+    printf '  "summary": {"pass": %d, "warning": %d, "info": %d, "hardening_index": %d},\n' \
+        "$(count_level PASS)" "$(count_level WARNING)" "$(count_level INFO)" \
+        "$(hardening_index)"
+    printf '  "results": [\n'
     for i in "${!result_levels[@]}"; do
         # The format is the fixed item template above, not outside text.
         # shellcheck disable=SC2059

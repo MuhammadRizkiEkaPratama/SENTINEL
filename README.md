@@ -151,6 +151,21 @@ this. A warning is given only when the program is one that
 write any file with SUID, for example `find`, `vim`, `python3`, or `bash`. Any user could use
 it to become root.
 
+### Hardening index
+
+The host audit ends with one number from 0 to 100:
+
+```text
+hardening index = PASS / (PASS + WARNING) x 100, rounded
+```
+
+INFO results are left out, because they mean "not checked" or "for information". Every check
+counts the same. With 9 PASS and 5 WARNING results the index is 64. The number is a summary
+for comparing runs on the same host, before and after a change. It does not change the exit
+code, and it is not comparable with the Lynis hardening index, which weighs its tests
+differently. Compare runs made the same way, both with `sudo` or both without, because a
+check that cannot be read becomes INFO and leaves the count.
+
 ## Usage
 
 ### sentinel.sh
