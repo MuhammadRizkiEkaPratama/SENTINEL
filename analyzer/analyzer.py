@@ -22,6 +22,11 @@ DEFAULT_THRESHOLD = 5
 DEFAULT_SPRAY_USERS = 5
 DEFAULT_WINDOW_MINUTES = 5
 DEFAULT_TOP = 10
+# Exit codes for scripts and cron jobs. argparse already uses 2 for bad options.
+EXIT_CLEAN = 0
+EXIT_HIGH_FINDINGS = 1
+EXIT_ERROR = 2
+EXIT_HELP = "Exit status: 0 no HIGH finding, 1 at least one HIGH finding, 2 error."
 SUMMARY_KEYS = (
     "non_empty_lines",
     "ignored_lines",
@@ -63,7 +68,7 @@ def parse_until(text):
 
 
 def build_arg_parser():
-    parser = argparse.ArgumentParser(description="Read SSH authentication logs.")
+    parser = argparse.ArgumentParser(description="Read SSH authentication logs.", epilog=EXIT_HELP)
     parser.add_argument(
         "log_files", nargs="+", metavar="LOG_FILE",
         help="Log file to read; .gz files are decompressed, - reads standard input",
@@ -192,11 +197,7 @@ def read_log(lines, settings, log, verbose):
             record_event(log, event)
 
 
-def main():
-    parser = build_arg_parser()
-    args = parser.parse_args()
-    settings = build_settings(parser, args)
-
+def read_log_files(parser, args, settings):
     log = empty_log()
     for path in args.log_files:
         try:
@@ -205,10 +206,18 @@ def main():
         except (OSError, UnicodeError, EOFError) as error:
             # strerror is the reason alone; the full OSError message repeats the path.
             reason = getattr(error, "strerror", None) or error
-            parser.exit(1, f"Error reading {path}: {reason}\n")
+            parser.exit(EXIT_ERROR, f"Error reading {path}: {reason}\n")
+    if log["summary"]["non_empty_lines"] == 0:
+        parser.exit(EXIT_ERROR, "Error: the input has no non-empty lines.\n")
+    return log
+
+
+def main():
+    parser = build_arg_parser()
+    args = parser.parse_args()
+    settings = build_settings(parser, args)
+    log = read_log_files(parser, args, settings)
     summary = log["summary"]
-    if summary["non_empty_lines"] == 0:
-        parser.exit(1, "Error: the input has no non-empty lines.\n")
 
     ratings = rate_failures_by_ip(log["failures_by_ip"], settings)
     correlations = find_success_after_failures(
@@ -226,9 +235,12 @@ def main():
         try:
             write_json_report(args.output, args.log_files, report)
         except (OSError, ValueError) as error:
-            parser.exit(1, f"Error writing JSON report: {error}\n")
+            parser.exit(EXIT_ERROR, f"Error writing JSON report: {error}\n")
         print(f"JSON report saved to: {args.output}")
+
+    found_high = correlations or any(rating["severity"] == "HIGH" for rating in ratings)
+    return EXIT_HIGH_FINDINGS if found_high else EXIT_CLEAN
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

@@ -18,7 +18,7 @@ def run_analyzer(*args):
     # cannot change the output. --verbose keeps every line in the golden files.
     return subprocess.run(
         [sys.executable, str(ANALYZER), *args, "--year", "2000", "--verbose"],
-        capture_output=True, text=True, check=True,
+        capture_output=True, text=True,
     )
 
 
@@ -29,6 +29,8 @@ class Phase1Regression(unittest.TestCase):
                 result = run_analyzer(str(FIXTURES / f"{name}.log"))
                 expected = (FIXTURES / f"{name}.expected.txt").read_text(encoding="utf-8")
                 self.assertEqual(result.stdout, expected)
+                # Both samples contain a HIGH finding.
+                self.assertEqual(result.returncode, 1, result.stderr)
 
     def test_json_report_unchanged(self):
         for name in SAMPLES:

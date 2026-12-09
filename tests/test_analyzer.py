@@ -89,7 +89,7 @@ class InputTest(AnalyzerTestCase):
         for path, message in cases:
             with self.subTest(file=path.name):
                 result = run_analyzer(str(path))
-                self.assertEqual(result.returncode, 1)
+                self.assertEqual(result.returncode, 2)
                 self.assertIn(f"Error reading {path}: {message}", result.stderr)
 
 
@@ -135,6 +135,19 @@ class OutputTest(AnalyzerTestCase):
         lines = run_analyzer(attack, "-v").stdout.splitlines()
         ratings = [line for line in lines if line.startswith("  [")]
         self.assertTrue(ratings[0].startswith("  [HIGH]"), ratings)
+
+
+class ExitCodeTest(AnalyzerTestCase):
+    def test_exit_code_tells_scripts_what_was_found(self):
+        cases = [
+            ("no HIGH finding", failures("192.0.2.1", 2), 0),
+            ("password guessing", failures("192.0.2.1", 6), 1),
+            ("only blank lines", "\n\n", 2),
+        ]
+        for name, text, expected in cases:
+            with self.subTest(name):
+                result = run_analyzer(self.write_log("auth.log", text))
+                self.assertEqual(result.returncode, expected, result.stderr)
 
 
 class BadOptionTest(AnalyzerTestCase):
