@@ -29,7 +29,8 @@ report and one exit code.
 - `--window`, `--year`, `--since`, and `--until` (`ad55735`).
 - Several log files, `.gz` files, and standard input (`a436413`).
 - A short summary by default, with `--verbose` and `--top` for more (`6c6c99d`).
-- Exit codes 0 (nothing found), 1 (HIGH or WARNING), and 2 (error) (`300aee0`).
+- Exit codes 0 (no HIGH or WARNING finding), 1 (HIGH or WARNING), and 2 (error)
+  (`300aee0`).
 - `--allow` leaves out trusted addresses and networks (`85f9805`).
 - `--csv` saves the IP ratings as CSV (`1706029`).
 - `--blocklist` writes `ufw` commands for HIGH IP addresses without running them
@@ -51,6 +52,10 @@ report and one exit code.
 
 - Input edge cases found in the Tier 1 review (`424ccf7`).
 - Report printers are called directly, so shellcheck can check them (`73411f6`).
+- Fixes from the final review (`7486c91`): a wrong input file for the combined report now
+  gives exit code 2 and names the file; `./sentinel.sh -- --help` points to the analyzer
+  help; an unreadable `/etc/passwd` stops the audit instead of giving a false PASS; a log
+  that cannot be read suggests `sudo`.
 
 ### Tests and documentation
 

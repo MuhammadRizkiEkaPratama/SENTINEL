@@ -12,7 +12,7 @@ Contents:
 
 | Level | Comes from | Exit code |
 | --- | --- | --- |
-| HIGH | SSH log: an attack pattern | 1 |
+| HIGH | SSH log: a pattern that matches an attack | 1 |
 | WARNING | Host audit: a weak setting | 1 |
 | MEDIUM | SSH log: repeated failures below the threshold | 0 |
 | PASS, INFO | Either: fine, or for information only | 0 |
@@ -32,8 +32,8 @@ flowchart LR
     T --> C["Check logins<br/>after failures"]
 ```
 
-Only `Failed password`, `Failed publickey`, and `Accepted` lines from `sshd` or
-`sshd-session` go into the timelines:
+Only `Failed <method>` lines (such as `Failed password` and `Failed publickey`) and
+`Accepted` lines from `sshd` or `sshd-session` go into the timelines:
 
 ```text
 Dec  9 10:01:22 lab sshd[812]: Failed password for root from 203.0.113.7 port 50122 ssh2
@@ -136,7 +136,7 @@ A password attack that ends in a login may mean the attacker found the password,
 the finding to read first. Check with the owner of the account, then look at what the
 session did with `last`, `journalctl -u ssh`, and the shell history.
 
-Three details keep the rule honest:
+Three details of the rule:
 
 - Failures in the same second as the login are not counted. Syslog cannot show which came
   first within one second.
@@ -215,9 +215,9 @@ other users' ports are missing.
 
 ### 2.4 SSH server
 
-sshd keeps the first value it reads, and `/etc/ssh/sshd_config.d/*.conf` is read before
-`/etc/ssh/sshd_config`. The auditor reads them in the same order, ignores case in setting
-names, and skips `Match` blocks.
+sshd keeps the first value it reads. On Ubuntu, `sshd_config` includes
+`/etc/ssh/sshd_config.d/*.conf` at its start, so those files are read first. The auditor reads
+them in the same order, ignores case in setting names, and skips `Match` blocks.
 
 | ID | Setting | WARNING when |
 | --- | --- | --- |
@@ -233,7 +233,8 @@ guess. SSH-04 follows the CIS limit of 4 tries per connection.
 
 KRN-01 reads the running values from `/proc/sys`. It writes one WARNING for each setting that
 differs, or one PASS when every readable setting matches. The values follow the CIS
-benchmarks for a host that is not a router.
+benchmarks for a host that is not a router. CIS also lists the `default` and IPv6 versions of
+these settings; KRN-01 checks only the six below.
 
 | Setting | Recommended | Reason |
 | --- | --- | --- |
@@ -259,7 +260,7 @@ meant to write there.
 
 A SUID program runs with the rights of its owner, often root. `passwd`, `su`, and `sudo`
 need this, so PERM-02 lists every SUID and SGID file as INFO and warns only for programs that
-[GTFOBins](https://gtfobins.github.io/#+suid) lists as able to open a shell or read and write
+[GTFOBins](https://gtfobins.org/) lists as able to open a shell or read and write
 any file, such as `find`, `vim`, `python3`, and `bash`
 ([T1548.001](https://attack.mitre.org/techniques/T1548/001/)). Version numbers are removed
 first, so `python3.12` is compared as `python`.

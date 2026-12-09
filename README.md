@@ -21,8 +21,9 @@ cd SENTINEL
 sudo ./sentinel.sh
 ```
 
-Run it with `sudo` for a full check: `/etc/sudoers` and `/var/log/auth.log` can only be read
-by root. Without `sudo` it still runs and marks what it could not read as `INFO`.
+Run it with `sudo` for a full check. `/etc/sudoers` can only be read by root, and
+`/var/log/auth.log` by root or the `adm` group. Without `sudo`, the host audit marks what it
+could not read as `INFO`. If the SSH log cannot be read, SENTINEL stops with exit code 2.
 
 To try it without root, point it at the recorded attack in the test fixtures:
 
@@ -32,9 +33,9 @@ To try it without root, point it at the recorded attack in the test fixtures:
 
 ## Example output
 
-A real run on Ubuntu 26.04 (OpenSSH 10.2) after six wrong passwords for six different
-usernames. The host name is changed to `lab`. The two KRN-01 warnings are the Linux kernel
-defaults.
+A real run of `sudo ./sentinel.sh` on Ubuntu 26.04 (OpenSSH 10.2) after six wrong passwords
+for six different usernames. The host name is changed to `lab`. The two KRN-01 warnings are
+the Linux kernel defaults.
 
 ```text
 SENTINEL report  host=lab  2026-12-10 01:58:05
@@ -57,12 +58,12 @@ Exit code 1: review the findings.
 
 ```mermaid
 flowchart LR
-    S[sentinel.sh] --> A[auditor/auditor.sh<br/>host settings]
-    S --> B[analyzer/analyzer.py<br/>SSH logs]
-    A -->|audit JSON| C[analyzer/combined_report.py]
+    S["sentinel.sh"] --> A["auditor/auditor.sh<br/>host settings"]
+    S --> B["analyzer/analyzer.py<br/>SSH logs"]
+    A -->|audit JSON| C["analyzer/combined_report.py"]
     B -->|SSH JSON| C
-    C --> T[Terminal report]
-    C --> M[Markdown file, with -o]
+    C --> T["Terminal report"]
+    C --> M["Markdown file, with -o"]
 ```
 
 `sentinel.sh` runs the two tools, saves their JSON output in a temporary folder, and passes
@@ -98,7 +99,8 @@ All counts are per source IP inside one sliding time window (default 5 minutes).
 Spraying is checked before guessing. Six usernames tried once each are also six failures,
 and they should be reported as spraying.
 
-The analyzer reads these OpenSSH lines: `Failed password`, `Failed publickey`, `Accepted`,
+The analyzer reads these OpenSSH lines: `Failed <method>` (such as `Failed password` and
+`Failed publickey`), `Accepted`,
 `Invalid user`, `Connection closed by authenticating/invalid user ... [preauth]`, and
 `message repeated N times`. It accepts both the classic syslog timestamp (`Dec  9 10:01:22`)
 and ISO 8601 (`2026-12-09T10:01:22.123456+07:00`), and both `sshd[...]` and the
@@ -127,9 +129,10 @@ and ISO 8601 (`2026-12-09T10:01:22.123456+07:00`), and both `sshd[...]` and the
 | PERM-01 | World-writable files and folders in `/etc` and `/home` | any are found |
 | PERM-02 | SUID and SGID files on the root filesystem | the program is on the GTFOBins list |
 
-SSH settings are read from `/etc/ssh/sshd_config.d/*.conf` first and then
-`/etc/ssh/sshd_config`, because OpenSSH uses the first value it finds. Lines inside a `Match`
-block are skipped, because they apply only to some users or addresses.
+Ubuntu's `sshd_config` includes `/etc/ssh/sshd_config.d/*.conf` before any setting, and sshd
+keeps the first value it reads. So the auditor reads those files first, then
+`/etc/ssh/sshd_config`. Lines inside a `Match` block are skipped, because they apply only to
+some users or addresses.
 
 NET-01 leaves out ports on loopback addresses (`127.0.0.0/8`, `::1`), which only this host can
 reach. It is never a warning, because only the owner knows which services should be public.
@@ -152,8 +155,8 @@ expected there.
 PERM-02 lists every file with the SUID or SGID bit. Such a program runs with the rights of
 its owner or group, often root, whoever starts it. Programs such as `passwd` and `sudo` need
 this. A warning is given only when the program is one that
-[GTFOBins](https://gtfobins.github.io/#+suid) lists as able to start a shell or read and
-write any file with SUID, for example `find`, `vim`, `python3`, or `bash`. Any user could use
+[GTFOBins](https://gtfobins.org/) lists as able to start a shell or read and write any file
+with SUID, for example `find`, `vim`, `python3`, or `bash`. Any user could use
 it to become root.
 
 ### Hardening index
@@ -246,15 +249,15 @@ blocked until you run it yourself with `sudo sh FILE`. Each HIGH IP gets one lin
 ufw prepend deny from 192.0.2.40 comment 'SENTINEL T1110.001'
 ```
 
-`prepend` puts the rule above every `allow` rule, such as the one that opens SSH; a plain
-`ufw deny` would be added below it and never match. Loopback addresses are left out, because
-blocking them cuts off the host itself. When sshd logs a host name instead of an address
-(`UseDNS yes`), it is written as a comment only: the attacker controls that name, so it never
-goes into a command.
+`prepend` puts the rule above every `allow` rule, such as the one that opens SSH. A plain
+`ufw deny` would be added below that rule, so SSH traffic from the IP would still be allowed.
+Loopback addresses are left out, because blocking them cuts off the host itself. When sshd
+logs a host name instead of an address (`UseDNS yes`), it is written as a comment only: the
+attacker controls that name, so it never goes into a command.
 
 Log files ending in `.gz` are decompressed, and `-` reads standard input. Several files are
 read as one log, so rotated logs can be passed together:
-`sudo python3 analyzer/analyzer.py /var/log/auth.log /var/log/auth.log.*.gz`
+`sudo python3 analyzer/analyzer.py /var/log/auth.log*`
 
 ### auditor/auditor.sh
 
@@ -267,7 +270,8 @@ bash auditor/auditor.sh [OPTIONS]
 
 ### Exit codes
 
-All three commands use the same exit codes, so they can be used in scripts and cron jobs.
+All three commands use exit codes 0, 1, and 2, so they can be used in scripts and cron jobs.
+The analyzer returns 1 for HIGH findings, the auditor for WARNING results.
 
 | Code | Meaning |
 | --- | --- |
@@ -275,8 +279,8 @@ All three commands use the same exit codes, so they can be used in scripts and c
 | 1 | At least one HIGH or WARNING finding |
 | 2 | Invalid option or error, for example a log file that cannot be read |
 
-A log with no SSH events, such as a newly rotated `auth.log`, is not an error: the result
-is 0 lines of SSH activity and exit code 0.
+A log with no SSH events, such as a newly rotated `auth.log`, is not an error: the report
+shows 0 failed and 0 accepted logins, and the analyzer exits with code 0.
 
 ## Running the tests
 
@@ -304,11 +308,12 @@ gives the same log, and a test checks that the analyzer finds exactly the plante
 
 ```bash
 python3 tests/make_log.py --lines 100000 > /tmp/big.log
-time python3 analyzer/analyzer.py /tmp/big.log --year 2026
+/usr/bin/time -f "%e s %M KB" python3 analyzer/analyzer.py /tmp/big.log --year 2026
 ```
 
-On the test machine (WSL2, Python 3.14) 100,000 lines take about 2 seconds and 31 MB of
-memory. One million lines take about 23 seconds, including writing the log.
+On the test machine (WSL2, Python 3.14), three runs each: 100,000 lines take about 1.8
+seconds and 31 MB of memory, one million lines about 17 seconds and 150 MB. Writing the log
+is not included.
 
 Tested on Ubuntu 26.04 (WSL2) with Python 3.14, Bash 5.3, and OpenSSH 10.2.
 
@@ -322,8 +327,9 @@ Tested on Ubuntu 26.04 (WSL2) with Python 3.14, Bash 5.3, and OpenSSH 10.2.
 
 - It checks one host, once. It does not watch logs in real time and has no central server
   or dashboard.
-- It reports attacks but does not block IP addresses. `--blocklist` only writes the commands.
-  The blocklist uses ufw. Hosts that use nftables or iptables without ufw need their own rules.
+- It reports signs of attacks but does not block IP addresses. `--blocklist` only writes the
+  commands. The blocklist uses ufw. Hosts that use nftables or iptables without ufw need
+  their own rules.
 - It reads OpenSSH logs only. Other services (web servers, FTP) are not covered.
 - Syslog timestamps have no year. The analyzer guesses it from today's date, or uses
   `--year`. ISO 8601 timestamps do not need a guess.
