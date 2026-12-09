@@ -1,10 +1,12 @@
 """Print the analysis to the terminal and save it as JSON."""
 
+import csv
 import json
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 SEVERITY_ORDER = {"HIGH": 0, "MEDIUM": 1, "INFO": 2}
+CSV_FIELDS = ("ip", "severity", "mitre", "peak_failures", "peak_usernames", "reason")
 
 
 def plural(count, noun):
@@ -24,6 +26,10 @@ def print_event(event):
     if event["count"] > 1:
         message += f" (repeated {event['count']} times)"
     print(message)
+
+
+def sort_by_severity(ratings):
+    return sorted(ratings, key=lambda rating: SEVERITY_ORDER[rating["severity"]])
 
 
 def print_top_counts(title, counts, top):
@@ -79,7 +85,7 @@ def print_failure_ratings(ratings, settings, skipped, verbose):
         f"{settings['spray_user_threshold']}+ usernames from one IP "
         f"within {settings['window_minutes']} minutes) ==="
     )
-    ordered = sorted(ratings, key=lambda rating: SEVERITY_ORDER[rating["severity"]])
+    ordered = sort_by_severity(ratings)
     # A server open to the internet sees many one-off failures; list them only on request.
     shown = ordered if verbose else [rating for rating in ordered if rating["severity"] != "INFO"]
     for rating in shown:
@@ -127,7 +133,21 @@ def build_json_report(log, ratings, correlations, settings):
 
 
 def write_json_report(output_path, log_files, report):
-    """Write a complete report without overwriting an input log."""
+    text = json.dumps(report, indent=2, sort_keys=True) + "\n"
+    write_report(output_path, log_files, lambda report_file: report_file.write(text))
+
+
+def write_csv_report(output_path, log_files, ratings):
+    def write_rows(report_file):
+        writer = csv.DictWriter(report_file, fieldnames=CSV_FIELDS)
+        writer.writeheader()
+        writer.writerows(sort_by_severity(ratings))
+
+    write_report(output_path, log_files, write_rows)
+
+
+def write_report(output_path, log_files, write_content):
+    """Write a complete report file without overwriting an input log."""
     if output_path.exists() and any(
         path != "-" and output_path.samefile(path) for path in log_files
     ):
@@ -138,12 +158,12 @@ def write_json_report(output_path, log_files, report):
     # Write beside the destination so the final replace can be atomic.
     temporary_path = None
     try:
+        # newline="" lets the csv module write its own line endings.
         with NamedTemporaryFile(
-            mode="w", encoding="utf-8", dir=output_path.parent, delete=False
+            mode="w", encoding="utf-8", newline="", dir=output_path.parent, delete=False
         ) as temporary_file:
             temporary_path = Path(temporary_file.name)
-            json.dump(report, temporary_file, indent=2, sort_keys=True)
-            temporary_file.write("\n")
+            write_content(temporary_file)
         temporary_path.replace(output_path)
     finally:
         if temporary_path is not None:

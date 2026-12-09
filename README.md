@@ -154,6 +154,14 @@ python3 analyzer/analyzer.py [OPTIONS] LOG_FILE [LOG_FILE ...]
   --top N           IPs and usernames to list by failed logins (default: 10)
   -v, --verbose     Also print every login event and every isolated failure
   -o, --output FILE Save the analysis to a JSON file
+  --csv FILE        Save the rating of each IP to a CSV file
+```
+
+The CSV file has one row per IP, most severe first, and opens in any spreadsheet program:
+
+```text
+ip,severity,mitre,peak_failures,peak_usernames,reason
+127.0.0.1,HIGH,T1110.003,6,6,many usernames tried
 ```
 
 Log files ending in `.gz` are decompressed, and `-` reads standard input. Several files are

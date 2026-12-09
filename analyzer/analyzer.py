@@ -16,6 +16,7 @@ from reports import (
     print_event,
     print_failure_ratings,
     print_summary,
+    write_csv_report,
     write_json_report,
 )
 
@@ -124,6 +125,7 @@ def build_arg_parser():
         help="Also print every login event and every isolated failure",
     )
     parser.add_argument("-o", "--output", type=Path, help="Save the analysis to a JSON file")
+    parser.add_argument("--csv", type=Path, help="Save the rating of each IP to a CSV file")
     return parser
 
 
@@ -141,6 +143,8 @@ def build_settings(parser, args):
         parser.error("--since must be earlier than --until")
     if args.top < 1:
         parser.error("--top must be at least 1")
+    if args.output and args.output == args.csv:
+        parser.error("--output and --csv must be different files")
     return {
         "failure_threshold": args.threshold,
         "spray_user_threshold": args.spray_users,
@@ -245,6 +249,21 @@ def read_log_files(parser, args, settings):
     return log
 
 
+def save_reports(parser, args, report, ratings):
+    saves = (
+        ("JSON", args.output, write_json_report, report),
+        ("CSV", args.csv, write_csv_report, ratings),
+    )
+    for kind, path, write, content in saves:
+        if path is None:
+            continue
+        try:
+            write(path, args.log_files, content)
+        except (OSError, ValueError) as error:
+            parser.exit(EXIT_ERROR, f"Error writing {kind} report: {error}\n")
+        print(f"{kind} report saved to: {path}")
+
+
 def main():
     parser = build_arg_parser()
     args = parser.parse_args()
@@ -263,13 +282,8 @@ def main():
     )
     print_correlations(correlations, settings, summary["successes_with_invalid_timestamps"])
 
-    if args.output is not None:
-        report = build_json_report(log, ratings, correlations, settings)
-        try:
-            write_json_report(args.output, args.log_files, report)
-        except (OSError, ValueError) as error:
-            parser.exit(EXIT_ERROR, f"Error writing JSON report: {error}\n")
-        print(f"JSON report saved to: {args.output}")
+    report = build_json_report(log, ratings, correlations, settings)
+    save_reports(parser, args, report, ratings)
 
     found_high = correlations or any(rating["severity"] == "HIGH" for rating in ratings)
     return EXIT_HIGH_FINDINGS if found_high else EXIT_CLEAN

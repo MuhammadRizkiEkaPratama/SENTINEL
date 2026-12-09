@@ -1,5 +1,6 @@
 """Command-line tests: options, input files, and error messages."""
 
+import csv
 import gzip
 import subprocess
 import sys
@@ -143,6 +144,25 @@ class OutputTest(AnalyzerTestCase):
             failures("192.0.2.1", 1) + failures("192.0.2.2", 3) + failures("192.0.2.3", 2),
         )
 
+    def test_csv_lists_every_ip_most_severe_first(self):
+        csv_path = self.folder / "ratings.csv"
+        result = run_analyzer(self.log_path, "--csv", str(csv_path))
+        self.assertIn(f"CSV report saved to: {csv_path}", result.stdout)
+        with csv_path.open(newline="", encoding="utf-8") as csv_file:
+            rows = list(csv.DictReader(csv_file))
+        self.assertEqual(
+            [(row["ip"], row["severity"], row["peak_failures"]) for row in rows],
+            [("192.0.2.2", "MEDIUM", "3"), ("192.0.2.3", "MEDIUM", "2"),
+             ("192.0.2.1", "INFO", "1")],
+        )
+        self.assertEqual(rows[0]["reason"], "repeated failures below the threshold")
+
+    def test_csv_write_error_exits_2(self):
+        result = run_analyzer(self.log_path, "--csv", str(self.folder))
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("Error writing CSV report: output path must point to a regular file",
+                      result.stderr)
+
     def test_events_are_printed_only_with_verbose(self):
         event_line = "Failed SSH login: user=root, ip=192.0.2.2"
         self.assertNotIn(event_line, run_analyzer(self.log_path).stdout)
@@ -194,6 +214,7 @@ class BadOptionTest(AnalyzerTestCase):
             (["--since", "2026-12-10", "--until", "2026-12-09"], "--since must be earlier"),
             (["--top", "0"], "--top must be at least 1"),
             (["--allow", "10.0.0.300"], "invalid network '10.0.0.300'"),
+            (["--output", "out", "--csv", "out"], "--output and --csv must be different files"),
         ]
         for options, message in cases:
             with self.subTest(options=options):
