@@ -15,9 +15,9 @@ SAMPLES = ["sample_auth", "sample_correlation"]
 
 def run_analyzer(*args):
     # The fixtures were recorded with year 2000. Pin it so today's date
-    # cannot change the output.
+    # cannot change the output. --verbose keeps every line in the golden files.
     return subprocess.run(
-        [sys.executable, str(ANALYZER), *args, "--year", "2000"],
+        [sys.executable, str(ANALYZER), *args, "--year", "2000", "--verbose"],
         capture_output=True, text=True, check=True,
     )
 

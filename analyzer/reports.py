@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+SEVERITY_ORDER = {"HIGH": 0, "MEDIUM": 1, "INFO": 2}
+
 
 def plural(count, noun):
     return f"{count} {noun}" if count == 1 else f"{count} {noun}s"
@@ -24,7 +26,19 @@ def print_event(event):
     print(message)
 
 
-def print_summary(log):
+def print_top_counts(title, counts, top):
+    print(title)
+    # Largest first; ties sorted by name so the order does not depend on the log.
+    ranked = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+    for name, count in ranked[:top]:
+        print(f"  {name}: {count}")
+    if not ranked:
+        print("  none")
+    elif len(ranked) > top:
+        print(f"  ... {len(ranked) - top} more (raise --top to list them)")
+
+
+def print_summary(log, top):
     summary = log["summary"]
     print(f"Read {summary['non_empty_lines']} non-empty log lines.")
     if summary["ignored_lines"]:
@@ -37,30 +51,30 @@ def print_summary(log):
     print(f"Accepted logins: {summary['accepted_logins']}")
     print(f"Standalone invalid-user entries: {summary['standalone_invalid_user_entries']}")
     print(f"Connections closed before login: {summary['preauth_disconnects']}")
-
-    # Sort the summary so its display order is independent of log order.
-    print("Failed logins by IP:")
-    for ip_address, count in sorted(log["failed_by_ip"].items()):
-        print(f"  {ip_address}: {count}")
-    print("Failed logins by username:")
-    for username, count in sorted(log["failed_by_user"].items()):
-        print(f"  {username}: {count}")
+    print_top_counts("Failed logins by IP:", log["failed_by_ip"], top)
+    print_top_counts("Failed logins by username:", log["failed_by_user"], top)
     print()
 
 
-def print_failure_ratings(ratings, settings, skipped):
+def print_failure_ratings(ratings, settings, skipped, verbose):
     print(
         f"=== Repeated SSH Failures ({settings['failure_threshold']}+ failures or "
         f"{settings['spray_user_threshold']}+ usernames from one IP "
         f"within {settings['window_minutes']} minutes) ==="
     )
-    for rating in ratings:
+    ordered = sorted(ratings, key=lambda rating: SEVERITY_ORDER[rating["severity"]])
+    # A server open to the internet sees many one-off failures; list them only on request.
+    shown = ordered if verbose else [rating for rating in ordered if rating["severity"] != "INFO"]
+    for rating in shown:
         technique = f" {rating['mitre']}" if rating["mitre"] else ""
         print(
             f"  [{rating['severity']}]{technique} {rating['ip']}: "
             f"{plural(rating['peak_failures'], 'failed login')}, "
             f"{plural(rating['peak_usernames'], 'username')} in one window ({rating['reason']})"
         )
+    if len(shown) < len(ratings):
+        hidden = plural(len(ratings) - len(shown), "IP")
+        print(f"  {hidden} with one isolated failure (use --verbose to list them)")
     if not any(rating["severity"] == "HIGH" for rating in ratings):
         print("No IP reached the threshold.")
     if skipped:

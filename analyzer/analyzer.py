@@ -21,6 +21,7 @@ from reports import (
 DEFAULT_THRESHOLD = 5
 DEFAULT_SPRAY_USERS = 5
 DEFAULT_WINDOW_MINUTES = 5
+DEFAULT_TOP = 10
 SUMMARY_KEYS = (
     "non_empty_lines",
     "ignored_lines",
@@ -68,15 +69,11 @@ def build_arg_parser():
         help="Log file to read; .gz files are decompressed, - reads standard input",
     )
     parser.add_argument(
-        "--threshold",
-        type=int,
-        default=DEFAULT_THRESHOLD,
+        "--threshold", type=int, default=DEFAULT_THRESHOLD,
         help="Failed logins per IP within the window (default: %(default)s)",
     )
     parser.add_argument(
-        "--spray-users",
-        type=int,
-        default=DEFAULT_SPRAY_USERS,
+        "--spray-users", type=int, default=DEFAULT_SPRAY_USERS,
         help="Usernames tried by one IP within the window that count as "
         "password spraying (default: %(default)s)",
     )
@@ -92,6 +89,14 @@ def build_arg_parser():
     parser.add_argument("--since", type=parse_cli_time, help="Only read events from this time")
     parser.add_argument(
         "--until", type=parse_until, help="Only read events up to this time or date"
+    )
+    parser.add_argument(
+        "--top", type=int, default=DEFAULT_TOP,
+        help="IPs and usernames to list by failed logins (default: %(default)s)",
+    )
+    parser.add_argument(
+        "-v", "--verbose", action="store_true",
+        help="Also print every login event and every isolated failure",
     )
     parser.add_argument("--output", type=Path, help="Save the analysis to a JSON file")
     return parser
@@ -109,6 +114,8 @@ def build_settings(parser, args):
         parser.error("--year must be a positive year")
     if args.since and args.until and args.since >= args.until:
         parser.error("--since must be earlier than --until")
+    if args.top < 1:
+        parser.error("--top must be at least 1")
     return {
         "failure_threshold": args.threshold,
         "spray_user_threshold": args.spray_users,
@@ -167,7 +174,7 @@ def empty_log():
     }
 
 
-def read_log(lines, settings, log):
+def read_log(lines, settings, log, verbose):
     """Add the SSH login events in lines to the counters in log."""
     summary = log["summary"]
     for line in lines:
@@ -180,7 +187,8 @@ def read_log(lines, settings, log):
         elif outside_time_range(event["time"], settings["since"], settings["before"]):
             summary["outside_time_range"] += event["count"]
         else:
-            print_event(event)
+            if verbose:
+                print_event(event)
             record_event(log, event)
 
 
@@ -193,7 +201,7 @@ def main():
     for path in args.log_files:
         try:
             with open_log(path) as log_file:
-                read_log(log_file, settings, log)
+                read_log(log_file, settings, log, args.verbose)
         except (OSError, UnicodeError, EOFError) as error:
             # strerror is the reason alone; the full OSError message repeats the path.
             reason = getattr(error, "strerror", None) or error
@@ -207,8 +215,10 @@ def main():
         log["failures_by_ip"], log["successes_by_ip"], settings
     )
 
-    print_summary(log)
-    print_failure_ratings(ratings, settings, summary["failures_with_invalid_timestamps"])
+    print_summary(log, args.top)
+    print_failure_ratings(
+        ratings, settings, summary["failures_with_invalid_timestamps"], args.verbose
+    )
     print_correlations(correlations, settings, summary["successes_with_invalid_timestamps"])
 
     if args.output is not None:

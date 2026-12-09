@@ -93,6 +93,50 @@ class InputTest(AnalyzerTestCase):
                 self.assertIn(f"Error reading {path}: {message}", result.stderr)
 
 
+def failures(ip_address, count):
+    return "".join(
+        f"Dec  9 10:00:{second:02d} lab sshd[1]: Failed password for root "
+        f"from {ip_address} port 22 ssh2\n"
+        for second in range(count)
+    )
+
+
+class OutputTest(AnalyzerTestCase):
+    def setUp(self):
+        super().setUp()
+        self.log_path = self.write_log(
+            "auth.log",
+            failures("192.0.2.1", 1) + failures("192.0.2.2", 3) + failures("192.0.2.3", 2),
+        )
+
+    def test_events_are_printed_only_with_verbose(self):
+        event_line = "Failed SSH login: user=root, ip=192.0.2.2"
+        self.assertNotIn(event_line, run_analyzer(self.log_path).stdout)
+        self.assertIn(event_line, run_analyzer(self.log_path, "--verbose").stdout)
+
+    def test_top_lists_the_largest_counts_first(self):
+        result = run_analyzer(self.log_path, "--top", "2")
+        self.assertIn(
+            "Failed logins by IP:\n  192.0.2.2: 3\n  192.0.2.3: 2\n"
+            "  ... 1 more (raise --top to list them)\n",
+            result.stdout,
+        )
+
+    def test_isolated_failures_are_counted_not_listed(self):
+        result = run_analyzer(self.log_path)
+        self.assertNotIn("[INFO]", result.stdout)
+        self.assertIn("1 IP with one isolated failure (use --verbose", result.stdout)
+        self.assertIn("[INFO] 192.0.2.1", run_analyzer(self.log_path, "-v").stdout)
+
+    def test_ratings_start_with_the_most_severe(self):
+        attack = self.write_log(
+            "attack.log", failures("192.0.2.9", 1) + failures("198.51.100.1", 6)
+        )
+        lines = run_analyzer(attack, "-v").stdout.splitlines()
+        ratings = [line for line in lines if line.startswith("  [")]
+        self.assertTrue(ratings[0].startswith("  [HIGH]"), ratings)
+
+
 class BadOptionTest(AnalyzerTestCase):
     def test_bad_options_exit_with_a_clear_message(self):
         log_path = self.write_log("auth.log", SLOW_ATTACK)
@@ -100,6 +144,7 @@ class BadOptionTest(AnalyzerTestCase):
             (["--window", "0"], "--window must be at least 1 minute"),
             (["--since", "yesterday"], "invalid time 'yesterday'"),
             (["--since", "2026-12-10", "--until", "2026-12-09"], "--since must be earlier"),
+            (["--top", "0"], "--top must be at least 1"),
         ]
         for options, message in cases:
             with self.subTest(options=options):

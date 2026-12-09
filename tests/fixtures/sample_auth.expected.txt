@@ -17,18 +17,18 @@ Accepted logins: 2
 Standalone invalid-user entries: 0
 Connections closed before login: 0
 Failed logins by IP:
+  192.0.2.40: 6
   192.0.2.10: 2
   192.0.2.20: 1
-  192.0.2.40: 6
 Failed logins by username:
+  testuser: 6
   demo: 2
   guest: 1
-  testuser: 6
 
 === Repeated SSH Failures (5+ failures or 5+ usernames from one IP within 5 minutes) ===
+  [HIGH] T1110.001 192.0.2.40: 5 failed logins, 1 username in one window (failure threshold reached)
   [MEDIUM] 192.0.2.10: 2 failed logins, 1 username in one window (repeated failures below the threshold)
   [INFO] 192.0.2.20: 1 failed login, 1 username in one window (isolated failure within the window)
-  [HIGH] T1110.001 192.0.2.40: 5 failed logins, 1 username in one window (failure threshold reached)
 
 === Successful Logins After Repeated Failures (within 5 minutes) ===
 No successful login followed a qualifying series of failures.
