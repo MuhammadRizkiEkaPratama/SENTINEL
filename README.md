@@ -67,7 +67,8 @@ flowchart LR
 
 `sentinel.sh` runs the two tools, saves their JSON output in a temporary folder, and passes
 both files to `combined_report.py`. With `--baseline`, `analyzer/baseline.py` compares the
-host audit with a saved one. Each tool also works on its own.
+host audit with a saved one. Each tool also works on its own. The combined report is a
+separate script, not an option of `analyzer.py`, so the analyzer stays a plain SSH log tool.
 
 Inside the analyzer, each log line goes through three steps:
 
@@ -340,6 +341,20 @@ Tested on Ubuntu 26.04 (WSL2) with Python 3.14, Bash 5.3, and OpenSSH 10.2.
 - PERM-02 matches program names, not file contents. A shell copied under another name is
   listed but not flagged.
 
+## Future improvements
+
+These were planned but left out to keep the tool small:
+
+- A rules file (`rules.toml`) for thresholds, kernel settings, and the GTFOBins list, so
+  they can change without editing the code. Python 3.11 reads TOML with `tomllib`, so this
+  needs no new package.
+- Read only the log lines added since the last run, as fail2ban does, and a follow mode that
+  watches the log as it grows.
+- More host checks: cron jobs and folders in `PATH` that other users can write.
+- Read auditd logs, not only SSH logs.
+- Write the detection rules in Sigma format, so other tools can use them.
+- Blocklist commands for nftables and iptables, not only ufw.
+
 ## Project history
 
 Phase 1 had two separate tools: a Bash auditor (`tool.sh`) and a Python SSH log analyzer
@@ -349,7 +364,8 @@ time filters, JSON output for the auditor, and automated tests.
 
 The Phase 1 code is kept at the git tag
 [`phase-1`](https://github.com/MuhammadRizkiEkaPratama/SENTINEL/tree/phase-1).
-The `Phase-1/` folder keeps its documentation and screenshots.
+The `Phase-1/` folder keeps its documentation and screenshots. [CHANGELOG.md](CHANGELOG.md)
+lists every change with its commit.
 
 ## License
 

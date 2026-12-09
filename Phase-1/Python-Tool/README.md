@@ -1,5 +1,9 @@
 # SOC Log Analyzer
 
+> Phase 1 documentation, kept for reference. `tool.py` is not on this branch; it is at
+> the git tag [`phase-1`](https://github.com/MuhammadRizkiEkaPratama/SENTINEL/tree/phase-1).
+> The current version is `analyzer/analyzer.py`. See the [main README](../../README.md).
+
 ## Tool Name
 
 SENTINEL SOC Log Analyzer (`tool.py`)

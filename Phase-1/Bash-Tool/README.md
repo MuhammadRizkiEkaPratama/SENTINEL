@@ -1,5 +1,9 @@
 # Linux Security Auditor
 
+> Phase 1 documentation, kept for reference. `tool.sh` is not on this branch; it is at
+> the git tag [`phase-1`](https://github.com/MuhammadRizkiEkaPratama/SENTINEL/tree/phase-1).
+> The current version is `auditor/auditor.sh`. See the [main README](../../README.md).
+
 ## Tool Name
 
 SENTINEL Linux Security Auditor (`tool.sh`)
