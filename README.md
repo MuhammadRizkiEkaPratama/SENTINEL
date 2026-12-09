@@ -37,10 +37,10 @@ usernames. The host name is changed to `lab`. The two KRN-01 warnings are the Li
 defaults.
 
 ```text
-SENTINEL report  host=lab  2026-12-10 00:09:03
+SENTINEL report  host=lab  2026-12-10 01:58:05
 
-Host audit  PASS 9, WARNING 5, INFO 10
-SSH log     349 lines read, 6 failed logins, 0 accepted logins
+Host audit  PASS 9, WARNING 5, INFO 11, index 64/100
+SSH log     359 lines read, 6 failed logins, 0 accepted logins
 
 Findings (most severe first):
   [HIGH]    T1110.003  127.0.0.1: 6 failed logins, 6 usernames in one window (many usernames tried)
