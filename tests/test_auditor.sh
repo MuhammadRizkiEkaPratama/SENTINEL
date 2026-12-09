@@ -51,7 +51,7 @@ run_auditor() {
         SUDOERS_FILE="$fake/sudoers" SUDOERS_DIR="$fake/sudoers.d" \
         SSHD_CONFIG="$fake/sshd_config" SSHD_CONFIG_DIR="$fake/sshd_config.d" \
         SCAN_DIRS="$fake/scan" LOGIN_DEFS="$fake/login.defs" SHADOW_FILE="$fake/shadow" \
-        PROC_SYS_DIR="$fake/sys" bash "$AUDITOR" "$@" 2>&1)
+        PROC_SYS_DIR="$fake/sys" SUID_DIRS="$fake/scan" bash "$AUDITOR" "$@" 2>&1)
     status=$?
     rm -rf "$fake"
 }
@@ -166,6 +166,30 @@ touch "$fake/scan/shared.txt"
 chmod o+w "$fake/scan/shared.txt"
 run_auditor
 expect "world-writable file" "World-writable files in $fake/scan: 1" 1
+
+setup
+run_auditor
+expect "no SUID files" "[PASS]    PERM-02 No SUID or SGID files in $fake/scan" 0
+
+setup
+touch "$fake/scan/passwd"
+chmod 4755 "$fake/scan/passwd"
+run_auditor
+expect "SUID file is listed" "[INFO]    PERM-02 SUID or SGID files in $fake/scan: 1" 0
+expect "SUID file path is shown" "          $fake/scan/passwd" 0
+
+setup
+touch "$fake/scan/find"
+chmod 4755 "$fake/scan/find"
+run_auditor
+expect "SUID shell escape" "[WARNING] PERM-02 SUID or SGID program on GTFOBins: $fake/scan/find" 1
+
+setup
+touch "$fake/scan/python3.12"
+chmod 2755 "$fake/scan/python3.12"
+run_auditor
+expect "SGID with version number" \
+    "[WARNING] PERM-02 SUID or SGID program on GTFOBins: $fake/scan/python3.12" 1
 
 setup
 rmdir "$fake/scan"

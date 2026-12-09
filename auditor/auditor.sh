@@ -15,6 +15,7 @@ SCAN_DIRS="${SCAN_DIRS:-/etc /home}"
 LOGIN_DEFS="${LOGIN_DEFS:-/etc/login.defs}"
 SHADOW_FILE="${SHADOW_FILE:-/etc/shadow}"
 PROC_SYS_DIR="${PROC_SYS_DIR:-/proc/sys}"
+SUID_DIRS="${SUID_DIRS:-/}"
 
 EXIT_CLEAN=0
 EXIT_WARNINGS=1
@@ -31,6 +32,13 @@ KERNEL_SETTINGS=(
     "net.ipv4.conf.all.accept_source_route 0"
     "net.ipv4.tcp_syncookies 1"
     "kernel.randomize_va_space 2"
+)
+
+# Programs that GTFOBins (https://gtfobins.github.io) lists as able to start a shell,
+# read, or write any file when they have the SUID bit.
+GTFOBINS_SUID=(
+    bash sh dash zsh ksh csh env find awk gawk mawk perl python php lua node
+    vim nano less more cp mv tee dd rsync nmap gdb strace busybox
 )
 
 declare -A SECTION_TITLES=(
@@ -342,6 +350,34 @@ check_world_writable() {
     fi
 }
 
+# A SUID or SGID program runs with the rights of its owner or group, often root.
+check_suid() {
+    local dir=$1 found status file name note=""
+    found=$(find "$dir" -xdev -type f -perm /6000 2> /dev/null)
+    status=$?
+    if [ "$status" -ne 0 ]; then
+        note=" (some folders could not be read; run as root for a full check)"
+    fi
+    if [ -z "$found" ]; then
+        if [ "$status" -ne 0 ]; then
+            report INFO PERM-02 "No SUID or SGID files found in $dir$note"
+        else
+            report PASS PERM-02 "No SUID or SGID files in $dir"
+        fi
+        return
+    fi
+    found=$(sort <<< "$found")
+    report INFO PERM-02 "SUID or SGID files in $dir: $(wc -l <<< "$found")$note" "$found"
+    while IFS= read -r file; do
+        # Drop the version from the name: python3.12 and vim.basic become python and vim.
+        name=${file##*/}
+        name=${name%%[0-9.]*}
+        if [[ " ${GTFOBINS_SUID[*]} " == *" $name "* ]]; then
+            report WARNING PERM-02 "SUID or SGID program on GTFOBins: $file"
+        fi
+    done <<< "$found"
+}
+
 check_permissions() {
     current_section=permissions
     local scan_dirs dir
@@ -353,6 +389,14 @@ check_permissions() {
         fi
         check_world_writable "$dir" f
         check_world_writable "$dir" d
+    done
+    read -ra scan_dirs <<< "$SUID_DIRS"
+    for dir in "${scan_dirs[@]}"; do
+        if [ ! -d "$dir" ]; then
+            report INFO PERM-02 "Not scanned: $dir is not a directory"
+            continue
+        fi
+        check_suid "$dir"
     done
 }
 

@@ -120,6 +120,7 @@ and ISO 8601 (`2026-12-09T10:01:22.123456+07:00`), and both `sshd[...]` and the
 | SSH-04 | `MaxAuthTries` | it is not set or above 4 |
 | KRN-01 | Kernel network and memory settings (see below) | a value differs from the table |
 | PERM-01 | World-writable files and folders in `/etc` and `/home` | any are found |
+| PERM-02 | SUID and SGID files on the root filesystem | the program is on the GTFOBins list |
 
 SSH settings are read from `/etc/ssh/sshd_config.d/*.conf` first and then
 `/etc/ssh/sshd_config`, because OpenSSH uses the first value it finds. Lines inside a `Match`
@@ -142,6 +143,13 @@ benchmarks for a host that is not a router:
 
 A host that runs Docker or works as a router needs `ip_forward` set to 1. That warning is
 expected there.
+
+PERM-02 lists every file with the SUID or SGID bit. Such a program runs with the rights of
+its owner or group, often root, whoever starts it. Programs such as `passwd` and `sudo` need
+this. A warning is given only when the program is one that
+[GTFOBins](https://gtfobins.github.io/#+suid) lists as able to start a shell or read and
+write any file with SUID, for example `find`, `vim`, `python3`, or `bash`. Any user could use
+it to become root.
 
 ## Usage
 
@@ -258,6 +266,8 @@ Tested on Ubuntu 26.04 (WSL2) with Python 3.14, Bash 5.3, and OpenSSH 10.2.
 - `PASS_MAX_DAYS` only applies to accounts created after it is set. Existing accounts keep
   their own value (see `chage -l USER`).
 - Without `sudo`, NET-01 cannot show the program name for ports opened by other users.
+- PERM-02 matches program names, not file contents. A shell copied under another name is
+  listed but not flagged.
 
 ## Project history
 
