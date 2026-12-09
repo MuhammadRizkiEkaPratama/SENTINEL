@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-ANALYZER = ROOT / "Phase-1" / "Python-Tool" / "tool.py"
+ANALYZER = ROOT / "analyzer" / "analyzer.py"
 FIXTURES = ROOT / "tests" / "fixtures"
 SAMPLES = ["sample_auth", "sample_correlation"]
 
