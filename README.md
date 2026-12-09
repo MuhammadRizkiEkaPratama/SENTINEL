@@ -33,18 +33,22 @@ To try it without root, point it at the recorded attack in the test fixtures:
 ## Example output
 
 A real run on Ubuntu 26.04 (OpenSSH 10.2) after six wrong passwords for six different
-usernames. The host name is changed to `lab`.
+usernames. The host name is changed to `lab`. The two KRN-01 warnings are the Linux kernel
+defaults.
 
 ```text
-SENTINEL report  host=lab  2026-12-09 19:59:39
+SENTINEL report  host=lab  2026-12-10 00:09:03
 
-Host audit  PASS 8, WARNING 2, INFO 9
-SSH log     338 lines read, 6 failed logins, 0 accepted logins
+Host audit  PASS 9, WARNING 5, INFO 10
+SSH log     349 lines read, 6 failed logins, 0 accepted logins
 
 Findings (most severe first):
   [HIGH]    T1110.003  127.0.0.1: 6 failed logins, 6 usernames in one window (many usernames tried)
+  [WARNING] PWD-01     PASS_MAX_DAYS is 99999; 365 or fewer is recommended
   [WARNING] SSH-02     PasswordAuthentication is not set (default yes) (passwords can be guessed)
   [WARNING] SSH-04     MaxAuthTries is not set (default 6); 4 or fewer is recommended
+  [WARNING] KRN-01     net.ipv4.conf.all.accept_redirects is 1; 0 is recommended
+  [WARNING] KRN-01     net.ipv4.conf.all.send_redirects is 1; 0 is recommended
 
 Exit code 1: review the findings.
 ```
