@@ -291,6 +291,21 @@ command, so they do not depend on the host.
 recording from an OpenSSH 10.2 server: the first real-world test found that the analyzer
 did not read the `sshd-session` lines, and this fixture keeps that bug from coming back.
 
+### Large logs
+
+`tests/make_log.py` writes a synthetic log of any size: normal key logins, cron lines, about
+1% single mistyped passwords, and three planted attacks from documentation addresses
+(password guessing, password spraying, and a login after six failures). The same seed always
+gives the same log, and a test checks that the analyzer finds exactly the planted attacks.
+
+```bash
+python3 tests/make_log.py --lines 100000 > /tmp/big.log
+time python3 analyzer/analyzer.py /tmp/big.log --year 2026
+```
+
+On the test machine (WSL2, Python 3.14) 100,000 lines take about 2 seconds and 31 MB of
+memory. One million lines take about 23 seconds, including writing the log.
+
 Tested on Ubuntu 26.04 (WSL2) with Python 3.14, Bash 5.3, and OpenSSH 10.2.
 
 ## Requirements
