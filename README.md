@@ -194,7 +194,15 @@ journalctl -u ssh | sudo ./sentinel.sh --log -     # hosts that keep logs only i
 
 With `--baseline`, the first run saves the host audit as JSON. Later runs add a section that
 lists only what changed since then: the hardening index, new and fixed warnings, and new or
-removed items in a list, such as a new SUID file or a new open port. The changes do not change the exit code. To start a new baseline, delete the file.
+removed items in a list, such as a new SUID file or a new open port. A real run, after
+`python3 -m http.server 8080` was started between the two runs:
+
+```text
+Changes since baseline (2026-12-10 02:04:15):
+  New in NET-01: tcp 0.0.0.0:8080 python3
+```
+
+The changes do not change the exit code. To start a new baseline, delete the file.
 
 ### analyzer/analyzer.py
 
