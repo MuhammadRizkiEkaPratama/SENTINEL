@@ -35,3 +35,38 @@ def correlate_logins(failures, successes, threshold, window):
             first_unused = end
 
     return matches
+
+
+def rate_failures_by_ip(failure_times_by_ip, threshold, window):
+    """Give each IP a severity based on its busiest window of failed logins."""
+    ratings = []
+    for ip_address, timestamps in sorted(failure_times_by_ip.items()):
+        peak = peak_failures_in_window(timestamps, window)
+        if peak >= threshold:
+            severity, reason = "HIGH", "failure threshold reached"
+        elif peak >= 2:
+            severity, reason = "MEDIUM", "repeated failures below the threshold"
+        else:
+            severity, reason = "INFO", "isolated failure within the window"
+        ratings.append(
+            {"ip": ip_address, "peak_failures": peak, "severity": severity, "reason": reason}
+        )
+    return ratings
+
+
+def find_success_after_failures(failure_times_by_ip, successes_by_ip, threshold, window):
+    """List successful logins that followed a qualifying series of failures."""
+    alerts = []
+    for ip_address, successes in sorted(successes_by_ip.items()):
+        failures = failure_times_by_ip.get(ip_address, [])
+        matches = correlate_logins(failures, successes, threshold, window)
+        for accepted_at, username, count in matches:
+            alerts.append({
+                "ip": ip_address,
+                "username": username,
+                "accepted_at_syslog": accepted_at.strftime("%b %d %H:%M:%S"),
+                "preceding_failures": count,
+                "severity": "HIGH",
+                "reason": "successful login after the failure threshold was reached",
+            })
+    return alerts
