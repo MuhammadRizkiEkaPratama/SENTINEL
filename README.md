@@ -79,6 +79,9 @@ Inside the analyzer, each log line goes through three steps:
 
 ## What it detects
 
+[docs/detections.md](docs/detections.md) shows how each finding is decided, with diagrams,
+defaults, and the cases where a rule can be wrong.
+
 ### SSH log rules
 
 All counts are per source IP inside one sliding time window (default 5 minutes).
