@@ -66,7 +66,8 @@ flowchart LR
 ```
 
 `sentinel.sh` runs the two tools, saves their JSON output in a temporary folder, and passes
-both files to `combined_report.py`. Each tool also works on its own.
+both files to `combined_report.py`. With `--baseline`, `analyzer/baseline.py` compares the
+host audit with a saved one. Each tool also works on its own.
 
 Inside the analyzer, each log line goes through three steps:
 
@@ -176,6 +177,8 @@ check that cannot be read becomes INFO and leaves the count.
   -l, --log FILE      SSH log to read; repeat for more files, - reads standard input
                       (default: every /var/log/auth.log* file)
   -o, --output FILE   Also save the report as Markdown
+  -b, --baseline FILE Compare the host audit with FILE and list what changed;
+                      if FILE does not exist, save this audit there
   --                  Pass the rest to analyzer.py
 ```
 
@@ -183,10 +186,15 @@ Examples:
 
 ```bash
 sudo ./sentinel.sh -o report.md                    # also save a Markdown report
+sudo ./sentinel.sh -b /root/sentinel-baseline.json # compare with the first run
 sudo ./sentinel.sh -- --since 2026-12-01           # only events from 1 December
 sudo ./sentinel.sh -- --allow 192.168.1.0/24       # ignore logins from the home network
 journalctl -u ssh | sudo ./sentinel.sh --log -     # hosts that keep logs only in journald
 ```
+
+With `--baseline`, the first run saves the host audit as JSON. Later runs add a section that
+lists only what changed since then: the hardening index, new and fixed warnings, and new or
+removed items in a list, such as a new SUID file or a new open port. The changes do not change the exit code. To start a new baseline, delete the file.
 
 ### analyzer/analyzer.py
 
@@ -277,6 +285,8 @@ Tested on Ubuntu 26.04 (WSL2) with Python 3.14, Bash 5.3, and OpenSSH 10.2.
   trust. Events from them are counted but not rated, so an attacker inside a trusted network
   is not reported.
 - The firewall check only looks at UFW status. It does not review firewall rules.
+- Anyone who can write the baseline file can hide a change. Keep it where only root can
+  write, such as `/root`. Compare runs made the same way (both with `sudo` or both without).
 - SSH settings inside `Match` blocks are not checked.
 - `PASS_MAX_DAYS` only applies to accounts created after it is set. Existing accounts keep
   their own value (see `chage -l USER`).

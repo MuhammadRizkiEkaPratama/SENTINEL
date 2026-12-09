@@ -16,7 +16,10 @@ Options:
   -l, --log FILE    SSH log to read; repeat for more files, - reads standard input
                     (default: every /var/log/auth.log* file)
   -o, --output FILE Also save the report as Markdown
-  --                Pass the rest to analyzer.py, for example: -- --since 2026-12-01
+  -b, --baseline FILE
+                    Compare the host audit with FILE and list what changed;
+                    if FILE does not exist, save this audit there
+  --              Pass the rest to analyzer.py, for example: -- --since 2026-12-01
 
 Run with sudo for a full audit; /etc/sudoers and /var/log/auth.log need root.
 
@@ -38,16 +41,17 @@ need_value() {
     fi
 }
 
-# Sets the globals log_files, markdown_file, and analyzer_options.
+# Sets the globals log_files, report_options, and analyzer_options.
 parse_args() {
     log_files=()
-    markdown_file=""
+    report_options=()
     analyzer_options=()
     while [ $# -gt 0 ]; do
         case "$1" in
             -h|--help) usage; exit 0 ;;
             -l|--log) need_value "$@"; log_files+=("$2"); shift 2 ;;
-            -o|--output) need_value "$@"; markdown_file=$2; shift 2 ;;
+            -o|--output) need_value "$@"; report_options+=(--markdown "$2"); shift 2 ;;
+            -b|--baseline) need_value "$@"; report_options+=(--baseline "$2"); shift 2 ;;
             --) shift; analyzer_options=("$@"); break ;;
             *) fail "unknown option: $1 (try ./sentinel.sh --help)" ;;
         esac
@@ -67,7 +71,7 @@ find_default_logs() {
 }
 
 main() {
-    local audit_status ssh_status report_options=()
+    local audit_status ssh_status
     parse_args "$@"
     if [ "${#log_files[@]}" -eq 0 ]; then
         find_default_logs
@@ -87,9 +91,6 @@ main() {
         exit "$EXIT_ERROR"
     fi
 
-    if [ -n "$markdown_file" ]; then
-        report_options=(--markdown "$markdown_file")
-    fi
     # The combined report decides the final exit code: 0 clean, 1 findings.
     python3 "$ROOT/analyzer/combined_report.py" "$work/audit.json" "$work/ssh.json" \
         "${report_options[@]}"

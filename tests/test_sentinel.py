@@ -9,6 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "analyzer"))
+from baseline import compare_audits  # noqa: E402
 from combined_report import collect_findings, render_markdown, render_text  # noqa: E402
 
 FIXTURES = ROOT / "tests" / "fixtures"
@@ -64,6 +65,42 @@ class CombinedReportTest(unittest.TestCase):
         self.assertIn("Host audit  PASS 1, WARNING 1, INFO 0, index 50/100", text)
 
 
+def audit_with(index, results):
+    return {"generated": "2026-12-10 09:00:00", "host": "lab",
+            "summary": {"hardening_index": index}, "results": results}
+
+
+def result(level, result_id, message, details=()):
+    return {"section": "test", "id": result_id, "level": level, "message": message,
+            "details": list(details)}
+
+
+class BaselineTest(unittest.TestCase):
+    OLD = audit_with(50, [
+        result("WARNING", "SSH-02", "PasswordAuthentication is yes"),
+        result("INFO", "PERM-02", "SUID or SGID files in /: 2",
+               ["/usr/bin/passwd", "/usr/bin/su"]),
+    ])
+
+    def test_lists_what_changed(self):
+        new = audit_with(67, [
+            result("PASS", "SSH-02", "PasswordAuthentication is no (keys only)"),
+            result("WARNING", "USR-01", "Non-root account with UID 0: toor"),
+            result("INFO", "PERM-02", "SUID or SGID files in /: 2",
+                   ["/usr/bin/passwd", "/tmp/find"]),
+        ])
+        self.assertEqual(compare_audits(self.OLD, new), [
+            "Hardening index: 50 -> 67",
+            "New WARNING USR-01: Non-root account with UID 0: toor",
+            "Fixed WARNING SSH-02: PasswordAuthentication is yes",
+            "New in PERM-02: /tmp/find",
+            "Gone from PERM-02: /usr/bin/su",
+        ])
+
+    def test_same_audit_has_no_changes(self):
+        self.assertEqual(compare_audits(self.OLD, self.OLD), [])
+
+
 def fake_host(folder, sshd_config):
     """Write the files the auditor reads and return the environment pointing at them."""
     files = {
@@ -74,7 +111,7 @@ def fake_host(folder, sshd_config):
     }
     for name, text in files.items():
         (folder / name).write_text(text, encoding="utf-8")
-    (folder / "scan").mkdir()
+    (folder / "scan").mkdir(exist_ok=True)
     return {
         **os.environ,
         # Leave out /usr/sbin so this machine's firewall tools do not change the result.
@@ -139,6 +176,27 @@ class SentinelScriptTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("0 failed logins, 0 accepted logins, 18 events from --allow networks",
                       result.stdout)
+
+    def test_baseline_is_saved_then_compared(self):
+        baseline = self.folder / "baseline.json"
+        options = ("--log", str(FIXTURES / "sample_auth.log"), "--baseline", str(baseline))
+        first = self.run_sentinel(self.SAFE_SSH, *options)
+        self.assertIn(f"Baseline saved to: {baseline}", first.stdout)
+        self.assertNotIn("Changes since baseline", first.stdout)
+
+        second = self.run_sentinel("PasswordAuthentication yes\n", *options)
+        self.assertIn("Changes since baseline (", second.stdout)
+        self.assertIn("  New WARNING SSH-02: PasswordAuthentication is yes", second.stdout)
+        self.assertNotIn("Baseline saved", second.stdout)
+
+    def test_broken_baseline_exits_2(self):
+        baseline = self.folder / "baseline.json"
+        baseline.write_text("not json", encoding="utf-8")
+        result = self.run_sentinel(self.SAFE_SSH, "--log", str(FIXTURES / "sample_auth.log"),
+                                   "--baseline", str(baseline))
+        self.assertEqual(result.stdout, "")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("Error reading baseline", result.stderr)
 
     def test_tool_errors_exit_2(self):
         result = self.run_sentinel(self.SAFE_SSH, "--log", str(self.folder / "missing.log"))

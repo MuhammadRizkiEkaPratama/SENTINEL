@@ -5,6 +5,7 @@ import json
 import sys
 from pathlib import Path
 
+from baseline import compare_audits
 from reports import describe_correlation, describe_rating
 
 EXIT_CLEAN = 0
@@ -55,7 +56,12 @@ def exit_message(findings):
     return f"Exit code {EXIT_CLEAN}: no HIGH or WARNING findings."
 
 
-def render_text(audit, ssh, findings):
+def change_lines(audit, baseline, prefix):
+    changes = compare_audits(baseline, audit)
+    return [prefix + change for change in changes] or [prefix + "none"]
+
+
+def render_text(audit, ssh, findings, baseline=None):
     host_audit, ssh_log = summary_lines(audit, ssh)
     lines = [
         f"SENTINEL report  host={audit['host']}  {audit['generated']}",
@@ -70,6 +76,9 @@ def render_text(audit, ssh, findings):
         lines += [f"{'':23}{detail}" for detail in finding["details"]]
     if not findings:
         lines.append("  none")
+    if baseline is not None:
+        lines += ["", f"Changes since baseline ({baseline['generated']}):"]
+        lines += change_lines(audit, baseline, "  ")
     lines += ["", exit_message(findings)]
     return "\n".join(lines) + "\n"
 
@@ -79,7 +88,7 @@ def markdown_cell(text):
     return text.replace("|", "\\|")
 
 
-def render_markdown(audit, ssh, findings):
+def render_markdown(audit, ssh, findings, baseline=None):
     host_audit, ssh_log = summary_lines(audit, ssh)
     lines = [
         "# SENTINEL report",
@@ -108,6 +117,9 @@ def render_markdown(audit, ssh, findings):
                 lines += finding["details"] + ["```"]
     else:
         lines.append("No HIGH or WARNING findings.")
+    if baseline is not None:
+        lines += ["", f"## Changes since baseline ({baseline['generated']})", ""]
+        lines += change_lines(audit, baseline, "- ")
     lines += markdown_appendix(audit, ssh)
     return "\n".join(lines) + "\n"
 
@@ -129,27 +141,43 @@ def markdown_appendix(audit, ssh):
     return lines
 
 
+def read_json(parser, path, kind):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        parser.exit(EXIT_ERROR, f"Error reading {kind}: {error}\n")
+
+
+def save_text(parser, path, text, kind):
+    try:
+        path.write_text(text, encoding="utf-8")
+    except OSError as error:
+        parser.exit(EXIT_ERROR, f"Error writing {kind}: {error}\n")
+    print(f"{kind} saved to: {path}")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Combine SENTINEL audit and SSH log reports.")
     parser.add_argument("audit_json", type=Path, help="JSON from auditor.sh --json")
     parser.add_argument("ssh_json", type=Path, help="JSON from analyzer.py --output")
     parser.add_argument("--markdown", type=Path, help="Also save the report as Markdown")
+    parser.add_argument("--baseline", type=Path,
+                        help="Audit JSON to compare with; saved from this audit if missing")
     args = parser.parse_args()
 
-    try:
-        audit = json.loads(args.audit_json.read_text(encoding="utf-8"))
-        ssh = json.loads(args.ssh_json.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as error:
-        parser.exit(EXIT_ERROR, f"Error reading a report: {error}\n")
+    audit = read_json(parser, args.audit_json, "a report")
+    ssh = read_json(parser, args.ssh_json, "a report")
+    baseline = None
+    if args.baseline is not None and args.baseline.exists():
+        baseline = read_json(parser, args.baseline, "baseline")
 
     findings = collect_findings(audit, ssh)
-    print(render_text(audit, ssh, findings), end="")
+    print(render_text(audit, ssh, findings, baseline), end="")
     if args.markdown is not None:
-        try:
-            args.markdown.write_text(render_markdown(audit, ssh, findings), encoding="utf-8")
-        except OSError as error:
-            parser.exit(EXIT_ERROR, f"Error writing Markdown report: {error}\n")
-        print(f"Markdown report saved to: {args.markdown}")
+        report = render_markdown(audit, ssh, findings, baseline)
+        save_text(parser, args.markdown, report, "Markdown report")
+    if args.baseline is not None and baseline is None:
+        save_text(parser, args.baseline, json.dumps(audit, indent=2) + "\n", "Baseline")
     return EXIT_FINDINGS if findings else EXIT_CLEAN
 
 
