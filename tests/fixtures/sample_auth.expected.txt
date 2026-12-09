@@ -15,6 +15,7 @@ Read 11 non-empty log lines.
 Failed logins: 9
 Accepted logins: 2
 Standalone invalid-user entries: 0
+Connections closed before login: 0
 Failed logins by IP:
   192.0.2.10: 2
   192.0.2.20: 1

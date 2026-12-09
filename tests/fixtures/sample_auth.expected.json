@@ -41,6 +41,7 @@
     "failures_with_invalid_timestamps": 0,
     "ignored_lines": 0,
     "non_empty_lines": 11,
+    "preauth_disconnects": 0,
     "standalone_invalid_user_entries": 0,
     "successes_with_invalid_timestamps": 0
   }

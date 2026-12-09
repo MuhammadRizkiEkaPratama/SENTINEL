@@ -5,6 +5,21 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 
+def print_event(event):
+    user, ip_address = event["user"], event["ip"]
+    if event["type"] == "failed":
+        message = f"Failed SSH login: user={user}, ip={ip_address}"
+    elif event["type"] == "accepted":
+        message = f"Accepted SSH login: user={user}, ip={ip_address}, method={event['method']}"
+    elif event["type"] == "invalid_user":
+        message = f"Invalid SSH user: user={user}, ip={ip_address}"
+    else:
+        message = f"SSH connection closed before login: user={user}, ip={ip_address}"
+    if event["count"] > 1:
+        message += f" (repeated {event['count']} times)"
+    print(message)
+
+
 def print_summary(log):
     summary = log["summary"]
     print(f"Read {summary['non_empty_lines']} non-empty log lines.")
@@ -15,6 +30,7 @@ def print_summary(log):
     print(f"Failed logins: {summary['failed_logins']}")
     print(f"Accepted logins: {summary['accepted_logins']}")
     print(f"Standalone invalid-user entries: {summary['standalone_invalid_user_entries']}")
+    print(f"Connections closed before login: {summary['preauth_disconnects']}")
 
     # Sort the summary so its display order is independent of log order.
     print("Failed logins by IP:")

@@ -13,6 +13,7 @@ Read 9 non-empty log lines.
 Failed logins: 5
 Accepted logins: 4
 Standalone invalid-user entries: 0
+Connections closed before login: 0
 Failed logins by IP:
   192.0.2.40: 5
 Failed logins by username:

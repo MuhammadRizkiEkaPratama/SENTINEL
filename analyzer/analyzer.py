@@ -5,15 +5,11 @@ from datetime import timedelta
 from pathlib import Path
 
 from detections import find_success_after_failures, rate_failures_by_ip
-from parsers import (
-    INVALID_USER_PATTERN,
-    parse_accepted_login,
-    parse_failed_login,
-    parse_syslog_timestamp,
-)
+from parsers import parse_line
 from reports import (
     build_json_report,
     print_correlations,
+    print_event,
     print_failure_ratings,
     print_summary,
     write_json_report,
@@ -21,6 +17,13 @@ from reports import (
 
 DEFAULT_THRESHOLD = 5
 WINDOW_MINUTES = 5
+# Which summary counter each event type adds to.
+SUMMARY_FIELDS = {
+    "failed": "failed_logins",
+    "accepted": "accepted_logins",
+    "invalid_user": "standalone_invalid_user_entries",
+    "preauth_disconnect": "preauth_disconnects",
+}
 
 
 def build_arg_parser():
@@ -44,6 +47,7 @@ def read_log(lines):
         "failed_logins": 0,
         "accepted_logins": 0,
         "standalone_invalid_user_entries": 0,
+        "preauth_disconnects": 0,
         "failures_with_invalid_timestamps": 0,
         "successes_with_invalid_timestamps": 0,
     }
@@ -56,43 +60,28 @@ def read_log(lines):
         if not line.strip():
             continue
         summary["non_empty_lines"] += 1
+        event = parse_line(line)
+        if event is None:
+            summary["ignored_lines"] += 1
+            continue
 
-        failed_login = parse_failed_login(line)
-        if failed_login is not None:
-            username, ip_address = failed_login
-            summary["failed_logins"] += 1
-            failed_by_ip[ip_address] = failed_by_ip.get(ip_address, 0) + 1
-            failed_by_user[username] = failed_by_user.get(username, 0) + 1
-            timestamp = parse_syslog_timestamp(line)
+        print_event(event)
+        count, ip_address, user, timestamp = (
+            event["count"], event["ip"], event["user"], event["time"]
+        )
+        summary[SUMMARY_FIELDS[event["type"]]] += count
+        if event["type"] == "failed":
+            failed_by_ip[ip_address] = failed_by_ip.get(ip_address, 0) + count
+            failed_by_user[user] = failed_by_user.get(user, 0) + count
             if timestamp is None:
-                summary["failures_with_invalid_timestamps"] += 1
+                summary["failures_with_invalid_timestamps"] += count
             else:
-                failure_times_by_ip.setdefault(ip_address, []).append(timestamp)
-            print(f"Failed SSH login: user={username}, ip={ip_address}")
-            continue
-
-        accepted_login = parse_accepted_login(line)
-        if accepted_login is not None:
-            username, ip_address, method = accepted_login
-            summary["accepted_logins"] += 1
-            timestamp = parse_syslog_timestamp(line)
+                failure_times_by_ip.setdefault(ip_address, []).extend([timestamp] * count)
+        elif event["type"] == "accepted":
             if timestamp is None:
-                summary["successes_with_invalid_timestamps"] += 1
+                summary["successes_with_invalid_timestamps"] += count
             else:
-                successes_by_ip.setdefault(ip_address, []).append((timestamp, username))
-            print(f"Accepted SSH login: user={username}, ip={ip_address}, method={method}")
-            continue
-
-        invalid_user = INVALID_USER_PATTERN.search(line)
-        if invalid_user is not None:
-            summary["standalone_invalid_user_entries"] += 1
-            print(
-                f"Invalid SSH user: user={invalid_user.group('username')}, "
-                f"ip={invalid_user.group('ip')}"
-            )
-            continue
-
-        summary["ignored_lines"] += 1
+                successes_by_ip.setdefault(ip_address, []).extend([(timestamp, user)] * count)
 
     return {
         "summary": summary,
