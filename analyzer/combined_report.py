@@ -36,11 +36,13 @@ def collect_findings(audit, ssh):
 def summary_lines(audit, ssh):
     counts = audit["summary"]
     log = ssh["summary"]
-    return (
-        f"PASS {counts['pass']}, WARNING {counts['warning']}, INFO {counts['info']}",
+    ssh_log = (
         f"{log['non_empty_lines']} lines read, {log['failed_logins']} failed logins, "
-        f"{log['accepted_logins']} accepted logins",
+        f"{log['accepted_logins']} accepted logins"
     )
+    if log["allowed_events"]:
+        ssh_log += f", {log['allowed_events']} events from --allow networks"
+    return f"PASS {counts['pass']}, WARNING {counts['warning']}, INFO {counts['info']}", ssh_log
 
 
 def exit_message(findings):

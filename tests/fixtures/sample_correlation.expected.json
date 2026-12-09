@@ -16,6 +16,7 @@
     }
   ],
   "settings": {
+    "allowed_networks": [],
     "before": null,
     "failure_threshold": 5,
     "since": null,
@@ -37,6 +38,7 @@
   ],
   "summary": {
     "accepted_logins": 4,
+    "allowed_events": 0,
     "failed_logins": 5,
     "failures_with_invalid_timestamps": 0,
     "ignored_lines": 0,

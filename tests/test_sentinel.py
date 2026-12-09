@@ -26,7 +26,9 @@ AUDIT = {
     ],
 }
 SSH = {
-    "summary": {"non_empty_lines": 7, "failed_logins": 6, "accepted_logins": 1},
+    "summary": {
+        "non_empty_lines": 7, "failed_logins": 6, "accepted_logins": 1, "allowed_events": 0,
+    },
     "failed_logins_by_ip": {"203.0.113.7": 6},
     "failure_severity_by_ip": [
         {"ip": "203.0.113.7", "peak_failures": 6, "peak_usernames": 1, "severity": "HIGH",
@@ -119,6 +121,15 @@ class SentinelScriptTest(unittest.TestCase):
         self.assertIn("[HIGH]    T1078", result.stdout)
         self.assertIn("[WARNING] SSH-02", result.stdout)
         self.assertIn("| WARNING | SSH-02 |", markdown.read_text(encoding="utf-8"))
+
+    def test_allowed_network_is_left_out_and_counted(self):
+        result = self.run_sentinel(
+            self.SAFE_SSH, "--log", str(FIXTURES / "openssh10_spraying.log"),
+            "--", "--allow", "127.0.0.0/8",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("0 failed logins, 0 accepted logins, 18 events from --allow networks",
+                      result.stdout)
 
     def test_tool_errors_exit_2(self):
         result = self.run_sentinel(self.SAFE_SSH, "--log", str(self.folder / "missing.log"))

@@ -68,6 +68,24 @@ class TimeRangeTest(AnalyzerTestCase):
                 self.assertIn("Failed logins: 6", result.stdout)
 
 
+class AllowTest(AnalyzerTestCase):
+    def test_allowed_addresses_are_not_rated(self):
+        log_path = self.write_log("auth.log", SLOW_ATTACK)
+        for network in ("203.0.113.7", "203.0.113.0/24", "203.0.113.200/24"):
+            with self.subTest(network):
+                result = run_analyzer(log_path, "--window", "10", "--allow", network)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("Events from --allow networks: 6", result.stdout)
+                self.assertIn("No IP reached the threshold.", result.stdout)
+
+    def test_other_addresses_are_still_rated(self):
+        result = run_analyzer(
+            self.write_log("auth.log", SLOW_ATTACK), "--window", "10",
+            "--allow", "203.0.113.8", "--allow", "2001:db8::/32",
+        )
+        self.assertIn("[HIGH] T1110.001 203.0.113.7: 6 failed logins", result.stdout)
+
+
 class InputTest(AnalyzerTestCase):
     def test_rotated_logs_are_read_as_one(self):
         # logrotate keeps the newest lines in auth.log and older ones in auth.log.1.gz.
@@ -175,6 +193,7 @@ class BadOptionTest(AnalyzerTestCase):
             (["--since", "yesterday"], "invalid time 'yesterday'"),
             (["--since", "2026-12-10", "--until", "2026-12-09"], "--since must be earlier"),
             (["--top", "0"], "--top must be at least 1"),
+            (["--allow", "10.0.0.300"], "invalid network '10.0.0.300'"),
         ]
         for options, message in cases:
             with self.subTest(options=options):

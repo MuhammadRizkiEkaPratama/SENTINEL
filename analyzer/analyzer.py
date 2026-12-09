@@ -2,6 +2,7 @@
 
 import argparse
 import gzip
+import ipaddress
 import sys
 from contextlib import nullcontext
 from datetime import date, datetime, timedelta
@@ -31,6 +32,7 @@ SUMMARY_KEYS = (
     "non_empty_lines",
     "ignored_lines",
     "outside_time_range",
+    "allowed_events",
     "failed_logins",
     "accepted_logins",
     "standalone_invalid_user_entries",
@@ -71,6 +73,16 @@ def parse_until(text):
     return end + timedelta(days=1)
 
 
+def parse_network(text):
+    try:
+        # strict=False accepts 192.168.1.10/24 and keeps the whole 192.168.1.0/24.
+        return ipaddress.ip_network(text, strict=False)
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"invalid network {text!r}; use an IP address or CIDR such as 192.168.1.0/24"
+        ) from None
+
+
 def build_arg_parser():
     parser = argparse.ArgumentParser(description="Read SSH authentication logs.", epilog=EXIT_HELP)
     parser.add_argument(
@@ -98,6 +110,10 @@ def build_arg_parser():
     parser.add_argument("--since", type=parse_cli_time, help="Only read events from this time")
     parser.add_argument(
         "--until", type=parse_until, help="Only read events up to this time or date"
+    )
+    parser.add_argument(
+        "--allow", action="append", type=parse_network, default=[], metavar="NETWORK",
+        help="Trusted IP address or CIDR network to leave out; repeat for more",
     )
     parser.add_argument(
         "--top", type=int, default=DEFAULT_TOP,
@@ -132,6 +148,7 @@ def build_settings(parser, args):
         "syslog_year": args.year,
         "since": args.since,
         "before": args.until,
+        "allowed_networks": args.allow,
     }
 
 
@@ -143,6 +160,15 @@ def outside_time_range(timestamp, since, before):
     return (since is not None and timestamp < since) or (
         before is not None and timestamp >= before
     )
+
+
+def is_allowed(ip_text, networks):
+    try:
+        address = ipaddress.ip_address(ip_text)
+    except ValueError:
+        # sshd logs a host name instead of an address when UseDNS is on.
+        return False
+    return any(address in network for network in networks)
 
 
 def record_event(log, event):
@@ -198,6 +224,8 @@ def read_log(lines, settings, log, verbose):
             summary["ignored_lines"] += 1
         elif outside_time_range(event["time"], settings["since"], settings["before"]):
             summary["outside_time_range"] += event["count"]
+        elif is_allowed(event["ip"], settings["allowed_networks"]):
+            summary["allowed_events"] += event["count"]
         else:
             if verbose:
                 print_event(event)

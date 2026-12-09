@@ -135,6 +135,7 @@ Examples:
 ```bash
 sudo ./sentinel.sh -o report.md                    # also save a Markdown report
 sudo ./sentinel.sh -- --since 2026-12-01           # only events from 1 December
+sudo ./sentinel.sh -- --allow 192.168.1.0/24       # ignore logins from the home network
 journalctl -u ssh | sudo ./sentinel.sh --log -     # hosts that keep logs only in journald
 ```
 
@@ -149,6 +150,7 @@ python3 analyzer/analyzer.py [OPTIONS] LOG_FILE [LOG_FILE ...]
   --year YEAR       Year for syslog timestamps, which do not record one
   --since TIME      Only read events from this time
   --until TIME      Only read events up to this time or date
+  --allow NETWORK   Trusted IP address or CIDR network to leave out; repeat for more
   --top N           IPs and usernames to list by failed logins (default: 10)
   -v, --verbose     Also print every login event and every isolated failure
   -o, --output FILE Save the analysis to a JSON file
@@ -188,7 +190,9 @@ bash tests/test_auditor.sh
 shellcheck sentinel.sh auditor/auditor.sh tests/test_auditor.sh
 ```
 
-There are 45 Python tests and 15 Bash tests. The Bash tests run the auditor against fake
+The Python tests cover the parser, the detections, the command-line options, and a full
+`sentinel.sh` run. GitHub Actions runs all of them on Python 3.11 and 3.14 after every push.
+The Bash tests run the auditor against fake
 `passwd`, `sudoers`, and `sshd_config` files, so they do not depend on the host.
 `tests/fixtures/` holds small logs with known answers. `openssh10_spraying.log` is a real
 recording from an OpenSSH 10.2 server: the first real-world test found that the analyzer
@@ -211,7 +215,9 @@ Tested on Ubuntu 26.04 (WSL2) with Python 3.14, Bash 5.3, and OpenSSH 10.2.
 - Syslog timestamps have no year. The analyzer guesses it from today's date, or uses
   `--year`. ISO 8601 timestamps do not need a guess.
 - Many users behind one shared IP (NAT, VPN) can look like an attack. One admin who mistypes
-  a password five times will also trigger password guessing.
+  a password five times will also trigger password guessing. Use `--allow` for networks you
+  trust. Events from them are counted but not rated, so an attacker inside a trusted network
+  is not reported.
 - The firewall check only looks at UFW status. It does not review firewall rules.
 - SSH settings inside `Match` blocks are not checked.
 
