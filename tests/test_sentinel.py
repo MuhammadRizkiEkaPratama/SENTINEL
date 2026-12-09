@@ -82,6 +82,10 @@ def fake_host(folder, sshd_config):
         "SSHD_CONFIG": str(folder / "sshd_config"),
         "SSHD_CONFIG_DIR": str(folder / "none"),
         "SCAN_DIRS": str(folder / "scan"),
+        # Missing files give INFO results, so this machine's settings do not change the result.
+        "LOGIN_DEFS": str(folder / "none"),
+        "SHADOW_FILE": str(folder / "none"),
+        "PROC_SYS_DIR": str(folder / "none"),
     }
 
 

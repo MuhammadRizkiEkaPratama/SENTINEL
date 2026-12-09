@@ -8,26 +8,50 @@ AUDITOR="$(cd "$(dirname "$0")/.." && pwd)/auditor/auditor.sh"
 tests_run=0
 tests_failed=0
 
+# set_sysctl NAME VALUE writes a fake /proc/sys file, e.g. net.ipv4.ip_forward
+# becomes sys/net/ipv4/ip_forward.
+set_sysctl() {
+    local path="$fake/sys/${1//.//}"
+    mkdir -p "${path%/*}"
+    echo "$2" > "$path"
+}
+
 # Fake files for a well-configured host. A test changes only what it needs.
 setup() {
     fake=$(mktemp -d)
-    mkdir "$fake/sudoers.d" "$fake/sshd_config.d" "$fake/scan"
+    mkdir "$fake/sudoers.d" "$fake/sshd_config.d" "$fake/scan" "$fake/bin"
     printf 'root:x:0:0:root:/root:/bin/bash\nalice:x:1000:1000::/home/alice:/bin/bash\n' \
         > "$fake/passwd"
     printf 'sudo:x:27:alice\n' > "$fake/group"
     printf 'root ALL=(ALL:ALL) ALL\n# alice ALL=(ALL) NOPASSWD: ALL\n' > "$fake/sudoers"
     printf 'PermitRootLogin no\nPasswordAuthentication no\nMaxAuthTries 3\n' \
         > "$fake/sshd_config"
+    printf '# PASS_MAX_DAYS 99999\nPASS_MAX_DAYS\t90\n' > "$fake/login.defs"
+    touch "$fake/shadow"
+    chmod 640 "$fake/shadow"
+    set_sysctl net.ipv4.ip_forward 0
+    set_sysctl net.ipv4.conf.all.accept_redirects 0
+    set_sysctl net.ipv4.conf.all.send_redirects 0
+    set_sysctl net.ipv4.conf.all.accept_source_route 0
+    set_sysctl net.ipv4.tcp_syncookies 1
+    set_sysctl kernel.randomize_va_space 2
+    # A fake "ss" that prints ss.txt, so the open ports do not depend on this machine.
+    printf '#!/bin/sh\ncat "%s/ss.txt"\n' "$fake" > "$fake/bin/ss"
+    chmod +x "$fake/bin/ss"
+    printf '%s\n' 'tcp LISTEN 0 4096 127.0.0.1:631 0.0.0.0:*' \
+        'udp UNCONN 0 0 127.0.0.53%lo:53 0.0.0.0:*' 'tcp LISTEN 0 128 [::1]:25 [::]:*' \
+        > "$fake/ss.txt"
 }
 
 # PATH leaves out /usr/sbin, so this machine's ufw, nft, or iptables cannot
 # change the result.
 run_auditor() {
-    output=$(PATH=/usr/bin:/bin \
+    output=$(PATH="$fake/bin:/usr/bin:/bin" \
         PASSWD_FILE="$fake/passwd" GROUP_FILE="$fake/group" \
         SUDOERS_FILE="$fake/sudoers" SUDOERS_DIR="$fake/sudoers.d" \
         SSHD_CONFIG="$fake/sshd_config" SSHD_CONFIG_DIR="$fake/sshd_config.d" \
-        SCAN_DIRS="$fake/scan" bash "$AUDITOR" "$@" 2>&1)
+        SCAN_DIRS="$fake/scan" LOGIN_DEFS="$fake/login.defs" SHADOW_FILE="$fake/shadow" \
+        PROC_SYS_DIR="$fake/sys" bash "$AUDITOR" "$@" 2>&1)
     status=$?
     rm -rf "$fake"
 }
@@ -59,6 +83,48 @@ setup
 run_auditor
 expect "clean host passes" "[PASS]    USR-01 Only root has UID 0" 0
 expect "commented NOPASSWD is ignored" "[PASS]    USR-05 No NOPASSWD rule" 0
+expect "commented login.defs line is ignored" "[PASS]    PWD-01 PASS_MAX_DAYS is 90" 0
+expect "loopback ports are not listed" "[PASS]    NET-01 No port is open to the network" 0
+expect "safe kernel settings" "[PASS]    KRN-01 All 6 kernel settings have the recommended value" 0
+
+setup
+printf 'PASS_MIN_DAYS 0\n' > "$fake/login.defs"
+run_auditor
+expect "password age not set" \
+    "[WARNING] PWD-01 PASS_MAX_DAYS is not set (passwords never expire)" 1
+
+setup
+printf 'PASS_MAX_DAYS 99999\n' > "$fake/login.defs"
+run_auditor
+expect "password age too long" "[WARNING] PWD-01 PASS_MAX_DAYS is 99999; 365 or fewer" 1
+
+setup
+chmod 644 "$fake/shadow"
+run_auditor
+expect "shadow readable by all users" "[WARNING] PWD-02 $fake/shadow has mode 644" 1
+
+setup
+rm "$fake/shadow"
+run_auditor
+expect "missing shadow is not a PASS" "[INFO]    PWD-02 Not found: $fake/shadow" 0
+
+setup
+echo 'tcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:(("sshd",pid=812,fd=3))' >> "$fake/ss.txt"
+run_auditor
+expect "port open to the network" "[INFO]    NET-01 Ports open to the network: 1" 0
+expect "program name is shown" "          tcp 0.0.0.0:22 sshd" 0
+
+setup
+set_sysctl net.ipv4.conf.all.accept_redirects 1
+run_auditor
+expect "unsafe kernel setting" \
+    "[WARNING] KRN-01 net.ipv4.conf.all.accept_redirects is 1; 0 is recommended" 1
+
+setup
+rm "$fake/sys/kernel/randomize_va_space"
+run_auditor
+expect "missing kernel setting is not a PASS" \
+    "[INFO]    KRN-01 Cannot read kernel.randomize_va_space" 0
 
 setup
 echo 'toor:x:0:0::/root:/bin/bash' >> "$fake/passwd"

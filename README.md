@@ -105,17 +105,39 @@ and ISO 8601 (`2026-12-09T10:01:22.123456+07:00`), and both `sshd[...]` and the
 | USR-03 | Empty password fields in `/etc/passwd` | any account has one |
 | USR-04 | Members of the sudo group | never (information only) |
 | USR-05 | `NOPASSWD` in `/etc/sudoers` and `/etc/sudoers.d` | a rule allows sudo without a password |
+| PWD-01 | `PASS_MAX_DAYS` in `/etc/login.defs` | it is not set or above 365 days |
+| PWD-02 | Permissions of `/etc/shadow` | the group can write it or other users have any access |
 | FW-01 | UFW status | UFW is installed but not active |
 | FW-02 | Other firewall tools (nft, iptables) | never (information only) |
+| NET-01 | Ports open to the network (`ss -tulpn`) | never (a list to review) |
 | SSH-01 | `PermitRootLogin` | it is `yes` |
 | SSH-02 | `PasswordAuthentication` | it is not `no` |
 | SSH-03 | `PermitEmptyPasswords` | it is `yes` |
 | SSH-04 | `MaxAuthTries` | it is not set or above 4 |
+| KRN-01 | Kernel network and memory settings (see below) | a value differs from the table |
 | PERM-01 | World-writable files and folders in `/etc` and `/home` | any are found |
 
 SSH settings are read from `/etc/ssh/sshd_config.d/*.conf` first and then
 `/etc/ssh/sshd_config`, because OpenSSH uses the first value it finds. Lines inside a `Match`
 block are skipped, because they apply only to some users or addresses.
+
+NET-01 leaves out ports on loopback addresses (`127.0.0.0/8`, `::1`), which only this host can
+reach. It is never a warning, because only the owner knows which services should be public.
+
+KRN-01 reads the running values from `/proc/sys`. The recommended values follow the CIS
+benchmarks for a host that is not a router:
+
+| Setting | Recommended | Why |
+| --- | --- | --- |
+| `net.ipv4.ip_forward` | 0 | The host does not pass traffic between networks |
+| `net.ipv4.conf.all.accept_redirects` | 0 | ICMP redirects cannot change the routing table |
+| `net.ipv4.conf.all.send_redirects` | 0 | The host does not tell others how to route |
+| `net.ipv4.conf.all.accept_source_route` | 0 | A sender cannot choose the route of its packets |
+| `net.ipv4.tcp_syncookies` | 1 | The host keeps working during a SYN flood |
+| `kernel.randomize_va_space` | 2 | Memory addresses are random (ASLR), which makes exploits harder |
+
+A host that runs Docker or works as a router needs `ip_forward` set to 1. That warning is
+expected there.
 
 ## Usage
 
@@ -201,7 +223,8 @@ shellcheck sentinel.sh auditor/auditor.sh tests/test_auditor.sh
 The Python tests cover the parser, the detections, the command-line options, and a full
 `sentinel.sh` run. GitHub Actions runs all of them on Python 3.11 and 3.14 after every push.
 The Bash tests run the auditor against fake
-`passwd`, `sudoers`, and `sshd_config` files, so they do not depend on the host.
+`passwd`, `sudoers`, `sshd_config`, `login.defs`, and `/proc/sys` files and a fake `ss`
+command, so they do not depend on the host.
 `tests/fixtures/` holds small logs with known answers. `openssh10_spraying.log` is a real
 recording from an OpenSSH 10.2 server: the first real-world test found that the analyzer
 did not read the `sshd-session` lines, and this fixture keeps that bug from coming back.
@@ -228,6 +251,9 @@ Tested on Ubuntu 26.04 (WSL2) with Python 3.14, Bash 5.3, and OpenSSH 10.2.
   is not reported.
 - The firewall check only looks at UFW status. It does not review firewall rules.
 - SSH settings inside `Match` blocks are not checked.
+- `PASS_MAX_DAYS` only applies to accounts created after it is set. Existing accounts keep
+  their own value (see `chage -l USER`).
+- Without `sudo`, NET-01 cannot show the program name for ports opened by other users.
 
 ## Project history
 

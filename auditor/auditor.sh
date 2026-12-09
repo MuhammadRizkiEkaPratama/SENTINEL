@@ -1,6 +1,7 @@
 #!/bin/bash
-# SENTINEL host auditor: read-only checks of accounts, sudo rules, firewall,
-# SSH server settings, and file permissions. Prints a text or JSON report.
+# SENTINEL host auditor: read-only checks of accounts, sudo rules, password policy,
+# firewall, open ports, SSH server settings, kernel settings, and file permissions.
+# Prints a text or JSON report.
 set -u
 
 # Paths can be replaced from outside, so tests can point them at small fake files.
@@ -11,16 +12,34 @@ SUDOERS_DIR="${SUDOERS_DIR:-/etc/sudoers.d}"
 SSHD_CONFIG="${SSHD_CONFIG:-/etc/ssh/sshd_config}"
 SSHD_CONFIG_DIR="${SSHD_CONFIG_DIR:-/etc/ssh/sshd_config.d}"
 SCAN_DIRS="${SCAN_DIRS:-/etc /home}"
+LOGIN_DEFS="${LOGIN_DEFS:-/etc/login.defs}"
+SHADOW_FILE="${SHADOW_FILE:-/etc/shadow}"
+PROC_SYS_DIR="${PROC_SYS_DIR:-/proc/sys}"
 
 EXIT_CLEAN=0
 EXIT_WARNINGS=1
 EXIT_ERROR=2
 
+# CIS benchmarks recommend that passwords expire after 365 days or fewer.
+MAX_PASSWORD_DAYS=365
+
+# Kernel settings and the values CIS benchmarks recommend for a host that is not a router.
+KERNEL_SETTINGS=(
+    "net.ipv4.ip_forward 0"
+    "net.ipv4.conf.all.accept_redirects 0"
+    "net.ipv4.conf.all.send_redirects 0"
+    "net.ipv4.conf.all.accept_source_route 0"
+    "net.ipv4.tcp_syncookies 1"
+    "kernel.randomize_va_space 2"
+)
+
 declare -A SECTION_TITLES=(
     [system]="System Information"
     [accounts]="User Security Audit"
     [firewall]="Firewall Status"
+    [network]="Open Ports"
     [ssh]="SSH Configuration"
+    [kernel]="Kernel Settings"
     [permissions]="File Permission Audit"
 )
 
@@ -134,6 +153,37 @@ check_sudo_rules() {
     fi
 }
 
+check_password_policy() {
+    current_section=accounts
+    local max_days mode
+    if [ ! -r "$LOGIN_DEFS" ]; then
+        report INFO PWD-01 "Cannot read $LOGIN_DEFS (password age not checked)"
+    else
+        # Comment lines start with "#", so their first field never matches.
+        max_days=$(awk '$1 == "PASS_MAX_DAYS" {print $2; exit}' "$LOGIN_DEFS")
+        if [ -z "$max_days" ]; then
+            report WARNING PWD-01 "PASS_MAX_DAYS is not set (passwords never expire)"
+        elif [[ "$max_days" =~ ^[0-9]+$ ]] && [ "$max_days" -le "$MAX_PASSWORD_DAYS" ]; then
+            report PASS PWD-01 "PASS_MAX_DAYS is $max_days"
+        else
+            report WARNING PWD-01 \
+                "PASS_MAX_DAYS is $max_days; $MAX_PASSWORD_DAYS or fewer is recommended"
+        fi
+    fi
+
+    if [ ! -e "$SHADOW_FILE" ]; then
+        report INFO PWD-02 "Not found: $SHADOW_FILE"
+        return
+    fi
+    mode=$(stat -c '%a' "$SHADOW_FILE")
+    # 027 = group write and all "other" bits. Password hashes must stay private.
+    if (( 8#$mode & 8#027 )); then
+        report WARNING PWD-02 "$SHADOW_FILE has mode $mode; 640 or stricter is recommended"
+    else
+        report PASS PWD-02 "$SHADOW_FILE has mode $mode"
+    fi
+}
+
 check_firewall() {
     current_section=firewall
     local ufw_status tool other_tool_found=0
@@ -160,6 +210,29 @@ check_firewall() {
     done
     if [ "$other_tool_found" -eq 0 ]; then
         report INFO FW-02 "No other firewall tool (nft, iptables) found"
+    fi
+}
+
+# Ports on loopback addresses (127.x, ::1, %lo) only accept connections from this host.
+# The program name is only shown for programs this user may inspect (all, as root).
+check_open_ports() {
+    current_section=network
+    local ports
+    if ! command -v ss > /dev/null; then
+        report INFO NET-01 "ss is not installed (open ports not checked)"
+        return
+    fi
+    ports=$(ss -H -tulpn 2> /dev/null | awk '
+        $5 ~ /^(127\.|\[::1\]|\[::ffff:127\.)/ || $5 ~ /%lo:/ { next }
+        {
+            name = ""
+            if (match($0, /users:\(\("[^"]+"/)) name = " " substr($0, RSTART + 9, RLENGTH - 10)
+            print $1 " " $5 name
+        }' | sort -u)
+    if [ -z "$ports" ]; then
+        report PASS NET-01 "No port is open to the network"
+    else
+        report INFO NET-01 "Ports open to the network: $(wc -l <<< "$ports")" "$ports"
     fi
 }
 
@@ -226,6 +299,26 @@ check_ssh_settings() {
     else
         report WARNING SSH-04 \
             "MaxAuthTries is ${value:-not set (default 6)}; 4 or fewer is recommended"
+    fi
+}
+
+# Read the running values from /proc/sys: net.ipv4.ip_forward is net/ipv4/ip_forward.
+check_kernel() {
+    current_section=kernel
+    local setting name expected value good=0 bad=0
+    for setting in "${KERNEL_SETTINGS[@]}"; do
+        read -r name expected <<< "$setting"
+        if ! value=$(cat "$PROC_SYS_DIR/${name//.//}" 2> /dev/null); then
+            report INFO KRN-01 "Cannot read $name"
+        elif [ "$value" = "$expected" ]; then
+            good=$((good + 1))
+        else
+            report WARNING KRN-01 "$name is $value; $expected is recommended"
+            bad=$((bad + 1))
+        fi
+    done
+    if [ "$good" -gt 0 ] && [ "$bad" -eq 0 ]; then
+        report PASS KRN-01 "All $good kernel settings have the recommended value"
     fi
 }
 
@@ -371,8 +464,11 @@ main() {
     check_system
     check_accounts
     check_sudo_rules
+    check_password_policy
     check_firewall
+    check_open_ports
     check_ssh
+    check_kernel
     check_permissions
 
     if [ -n "$output_file" ]; then
