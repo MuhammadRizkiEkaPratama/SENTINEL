@@ -14,8 +14,10 @@ SAMPLES = ["sample_auth", "sample_correlation"]
 
 
 def run_analyzer(*args):
+    # The fixtures were recorded with year 2000. Pin it so today's date
+    # cannot change the output.
     return subprocess.run(
-        [sys.executable, str(ANALYZER), *args],
+        [sys.executable, str(ANALYZER), *args, "--year", "2000"],
         capture_output=True, text=True, check=True,
     )
 
@@ -33,7 +35,8 @@ class Phase1Regression(unittest.TestCase):
             with self.subTest(log=name), tempfile.TemporaryDirectory() as tmp:
                 report = Path(tmp) / "report.json"
                 run_analyzer(str(FIXTURES / f"{name}.log"), "--output", str(report))
-                expected = json.loads((FIXTURES / f"{name}.expected.json").read_text(encoding="utf-8"))
+                golden = FIXTURES / f"{name}.expected.json"
+                expected = json.loads(golden.read_text(encoding="utf-8"))
                 self.assertEqual(json.loads(report.read_text(encoding="utf-8")), expected)
 
 

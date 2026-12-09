@@ -36,9 +36,12 @@
     }
   ],
   "settings": {
+    "before": null,
     "failure_threshold": 5,
+    "since": null,
     "spray_user_threshold": 5,
-    "timestamp_assumption": "Traditional syslog timestamps from one calendar year",
+    "syslog_year": 2000,
+    "timestamp_assumption": "Syslog dates use syslog_year; when it is null, the current year, or last year for dates still to come",
     "window_minutes": 5
   },
   "successful_login_correlations": [],
@@ -48,6 +51,7 @@
     "failures_with_invalid_timestamps": 0,
     "ignored_lines": 0,
     "non_empty_lines": 11,
+    "outside_time_range": 0,
     "preauth_disconnects": 0,
     "standalone_invalid_user_entries": 0,
     "successes_with_invalid_timestamps": 0

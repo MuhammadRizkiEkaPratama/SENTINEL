@@ -1,6 +1,7 @@
 """SENTINEL analyzer: read an SSH authentication log and report suspicious logins."""
 
 import argparse
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from detections import find_success_after_failures, rate_failures_by_ip
@@ -16,7 +17,18 @@ from reports import (
 
 DEFAULT_THRESHOLD = 5
 DEFAULT_SPRAY_USERS = 5
-WINDOW_MINUTES = 5
+DEFAULT_WINDOW_MINUTES = 5
+SUMMARY_KEYS = (
+    "non_empty_lines",
+    "ignored_lines",
+    "outside_time_range",
+    "failed_logins",
+    "accepted_logins",
+    "standalone_invalid_user_entries",
+    "preauth_disconnects",
+    "failures_with_invalid_timestamps",
+    "successes_with_invalid_timestamps",
+)
 # Which summary counter each event type adds to.
 SUMMARY_FIELDS = {
     "failed": "failed_logins",
@@ -24,6 +36,26 @@ SUMMARY_FIELDS = {
     "invalid_user": "standalone_invalid_user_entries",
     "preauth_disconnect": "preauth_disconnects",
 }
+# Event types the detections need in time order: (timeline, counter for missing times).
+TIMELINES = {
+    "failed": ("failures_by_ip", "failures_with_invalid_timestamps"),
+    "accepted": ("successes_by_ip", "successes_with_invalid_timestamps"),
+}
+
+
+def parse_cli_time(text):
+    try:
+        return datetime.fromisoformat(text).replace(tzinfo=None)
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"invalid time {text!r}; use YYYY-MM-DD or 'YYYY-MM-DD HH:MM'"
+        ) from None
+
+
+def parse_until(text):
+    end = parse_cli_time(text)
+    # A date alone means "until the end of that day".
+    return end + timedelta(days=1) if len(text) == 10 else end
 
 
 def build_arg_parser():
@@ -33,88 +65,116 @@ def build_arg_parser():
         "--threshold",
         type=int,
         default=DEFAULT_THRESHOLD,
-        help=f"Failed logins per IP in {WINDOW_MINUTES} minutes (default: %(default)s)",
+        help="Failed logins per IP within the window (default: %(default)s)",
     )
     parser.add_argument(
         "--spray-users",
         type=int,
         default=DEFAULT_SPRAY_USERS,
-        help=f"Usernames tried by one IP in {WINDOW_MINUTES} minutes that count as "
+        help="Usernames tried by one IP within the window that count as "
         "password spraying (default: %(default)s)",
+    )
+    parser.add_argument(
+        "--window", type=int, default=DEFAULT_WINDOW_MINUTES,
+        help="Time window in minutes (default: %(default)s)",
+    )
+    parser.add_argument(
+        "--year", type=int,
+        help="Year for syslog timestamps, which do not record one "
+        "(default: current year, or last year for dates still to come)",
+    )
+    parser.add_argument("--since", type=parse_cli_time, help="Only read events from this time")
+    parser.add_argument(
+        "--until", type=parse_until, help="Only read events up to this time or date"
     )
     parser.add_argument("--output", type=Path, help="Save the analysis to a JSON file")
     return parser
 
 
-def read_log(lines):
-    """Count SSH login events and collect their timestamps by source IP."""
-    summary = {
-        "non_empty_lines": 0,
-        "ignored_lines": 0,
-        "failed_logins": 0,
-        "accepted_logins": 0,
-        "standalone_invalid_user_entries": 0,
-        "preauth_disconnects": 0,
-        "failures_with_invalid_timestamps": 0,
-        "successes_with_invalid_timestamps": 0,
+def build_settings(parser, args):
+    """Check the options and collect the ones the analysis uses."""
+    if args.threshold < 1:
+        parser.error("--threshold must be at least 1")
+    if args.spray_users < 2:
+        parser.error("--spray-users must be at least 2")
+    if args.window < 1:
+        parser.error("--window must be at least 1 minute")
+    if args.year is not None and args.year < 1:
+        parser.error("--year must be a positive year")
+    if args.since and args.until and args.since >= args.until:
+        parser.error("--since must be earlier than --until")
+    return {
+        "failure_threshold": args.threshold,
+        "spray_user_threshold": args.spray_users,
+        "window_minutes": args.window,
+        "syslog_year": args.year,
+        "since": args.since,
+        "before": args.until,
     }
-    failed_by_ip = {}
-    failed_by_user = {}
-    failures_by_ip = {}
-    successes_by_ip = {}
 
+
+def outside_time_range(timestamp, since, before):
+    if since is None and before is None:
+        return False
+    if timestamp is None:
+        return True
+    return (since is not None and timestamp < since) or (
+        before is not None and timestamp >= before
+    )
+
+
+def record_event(log, event):
+    """Add one event to the counters and to its IP's timeline."""
+    count, ip_address, user, timestamp = (
+        event["count"], event["ip"], event["user"], event["time"]
+    )
+    summary = log["summary"]
+    summary[SUMMARY_FIELDS[event["type"]]] += count
+    if event["type"] == "failed":
+        log["failed_by_ip"][ip_address] = log["failed_by_ip"].get(ip_address, 0) + count
+        log["failed_by_user"][user] = log["failed_by_user"].get(user, 0) + count
+    if event["type"] not in TIMELINES:
+        return
+    timeline, invalid_counter = TIMELINES[event["type"]]
+    if timestamp is None:
+        summary[invalid_counter] += count
+    else:
+        log[timeline].setdefault(ip_address, []).extend([(timestamp, user)] * count)
+
+
+def read_log(lines, settings):
+    """Count SSH login events and collect their timestamps by source IP."""
+    log = {
+        "summary": dict.fromkeys(SUMMARY_KEYS, 0),
+        "failed_by_ip": {},
+        "failed_by_user": {},
+        "failures_by_ip": {},
+        "successes_by_ip": {},
+    }
+    summary = log["summary"]
     for line in lines:
         if not line.strip():
             continue
         summary["non_empty_lines"] += 1
-        event = parse_line(line)
+        event = parse_line(line, settings["syslog_year"])
         if event is None:
             summary["ignored_lines"] += 1
-            continue
-
-        print_event(event)
-        count, ip_address, user, timestamp = (
-            event["count"], event["ip"], event["user"], event["time"]
-        )
-        summary[SUMMARY_FIELDS[event["type"]]] += count
-        if event["type"] == "failed":
-            failed_by_ip[ip_address] = failed_by_ip.get(ip_address, 0) + count
-            failed_by_user[user] = failed_by_user.get(user, 0) + count
-            if timestamp is None:
-                summary["failures_with_invalid_timestamps"] += count
-            else:
-                failures_by_ip.setdefault(ip_address, []).extend([(timestamp, user)] * count)
-        elif event["type"] == "accepted":
-            if timestamp is None:
-                summary["successes_with_invalid_timestamps"] += count
-            else:
-                successes_by_ip.setdefault(ip_address, []).extend([(timestamp, user)] * count)
-
-    return {
-        "summary": summary,
-        "failed_by_ip": failed_by_ip,
-        "failed_by_user": failed_by_user,
-        "failures_by_ip": failures_by_ip,
-        "successes_by_ip": successes_by_ip,
-    }
+        elif outside_time_range(event["time"], settings["since"], settings["before"]):
+            summary["outside_time_range"] += event["count"]
+        else:
+            print_event(event)
+            record_event(log, event)
+    return log
 
 
 def main():
     parser = build_arg_parser()
     args = parser.parse_args()
-    if args.threshold < 1:
-        parser.error("--threshold must be at least 1")
-    if args.spray_users < 2:
-        parser.error("--spray-users must be at least 2")
-    settings = {
-        "failure_threshold": args.threshold,
-        "spray_user_threshold": args.spray_users,
-        "window_minutes": WINDOW_MINUTES,
-    }
+    settings = build_settings(parser, args)
 
     try:
         with open(args.log_file, encoding="utf-8") as log_file:
-            log = read_log(log_file)
+            log = read_log(log_file, settings)
     except (OSError, UnicodeError) as error:
         # Report input errors as a short CLI message without a traceback.
         parser.exit(1, f"Error reading log file: {error}\n")

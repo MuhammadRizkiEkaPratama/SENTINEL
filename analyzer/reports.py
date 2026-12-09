@@ -29,6 +29,8 @@ def print_summary(log):
     print(f"Read {summary['non_empty_lines']} non-empty log lines.")
     if summary["ignored_lines"]:
         print(f"Ignored lines without a supported SSH login event: {summary['ignored_lines']}")
+    if summary["outside_time_range"]:
+        print(f"Events outside --since/--until: {summary['outside_time_range']}")
     print()
     print("=== SSH Login Summary ===")
     print(f"Failed logins: {summary['failed_logins']}")
@@ -87,7 +89,10 @@ def build_json_report(log, ratings, correlations, settings):
     return {
         "settings": {
             **settings,
-            "timestamp_assumption": "Traditional syslog timestamps from one calendar year",
+            "since": settings["since"] and settings["since"].isoformat(),
+            "before": settings["before"] and settings["before"].isoformat(),
+            "timestamp_assumption": "Syslog dates use syslog_year; when it is null, the "
+            "current year, or last year for dates still to come",
         },
         "summary": log["summary"],
         "failed_logins_by_ip": log["failed_by_ip"],

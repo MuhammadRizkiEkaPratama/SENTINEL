@@ -1,10 +1,9 @@
 """Turn OpenSSH log lines into events that all have the same fields."""
 
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 
-# Syslog omits the year. Use a leap year so February 29 is valid.
-SYSLOG_YEAR = 2000
+SYSLOG_FORMAT = "%Y %b %d %H:%M:%S"
 
 # rsyslog folds identical lines into "message repeated N times: [ ... ]".
 SSHD_PREFIX = r"sshd\[\d+\]: (?:message repeated (?P<repeat>\d+) times: \[ )?"
@@ -27,7 +26,23 @@ EVENT_PATTERNS = [
 ]
 
 
-def parse_timestamp(line):
+def parse_syslog_time(text, year, now):
+    """Parse "Dec  9 10:01:22", which has no year."""
+    if year is not None:
+        return datetime.strptime(f"{year} {text}", SYSLOG_FORMAT)
+    # Assume the current year, or last year when that date has not happened yet.
+    # The one-day margin covers clocks and time zones that differ slightly.
+    for candidate in (now.year, now.year - 1):
+        try:
+            parsed = datetime.strptime(f"{candidate} {text}", SYSLOG_FORMAT)
+        except ValueError:
+            continue
+        if parsed <= now + timedelta(days=1):
+            return parsed
+    return None
+
+
+def parse_timestamp(line, year=None, now=None):
     """Read an ISO-8601 or traditional syslog timestamp from the start of a line."""
     fields = line.split(maxsplit=3)
     try:
@@ -36,19 +51,19 @@ def parse_timestamp(line):
     except (IndexError, ValueError):
         pass
     try:
-        return datetime.strptime(f"{SYSLOG_YEAR} {' '.join(fields[:3])}", "%Y %b %d %H:%M:%S")
+        return parse_syslog_time(" ".join(fields[:3]), year, now or datetime.now())
     except ValueError:
         return None
 
 
-def parse_line(line):
+def parse_line(line, year=None):
     """Return an event for a supported sshd line, or None."""
     for event_type, pattern in EVENT_PATTERNS:
         match = pattern.search(line)
         if match:
             return {
                 "type": event_type,
-                "time": parse_timestamp(line),
+                "time": parse_timestamp(line, year),
                 "user": match["user"],
                 "ip": match["ip"],
                 "method": match.groupdict().get("method"),
