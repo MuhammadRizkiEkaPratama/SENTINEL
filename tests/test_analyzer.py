@@ -60,8 +60,11 @@ class TimeRangeTest(AnalyzerTestCase):
         self.assertIn("Events outside --since/--until: 4", result.stdout)
 
     def test_until_with_only_a_date_includes_that_whole_day(self):
-        result = run_analyzer(self.write_log("auth.log", SLOW_ATTACK), "--until", "2026-12-09")
-        self.assertIn("Failed logins: 6", result.stdout)
+        log_path = self.write_log("auth.log", SLOW_ATTACK)
+        for day in ("2026-12-09", "20261209"):
+            with self.subTest(day):
+                result = run_analyzer(log_path, "--until", day)
+                self.assertIn("Failed logins: 6", result.stdout)
 
 
 class InputTest(AnalyzerTestCase):
@@ -74,6 +77,13 @@ class InputTest(AnalyzerTestCase):
             "--window", "10",
         )
         self.assertIn("[HIGH] T1110.001 203.0.113.7: 6 failed logins", result.stdout)
+
+    def test_bad_bytes_from_other_programs_do_not_stop_the_analysis(self):
+        log_path = self.folder / "auth.log"
+        log_path.write_bytes(b"Dec  9 09:59:00 lab sudo: \xff\xfe broken\n" + SLOW_ATTACK.encode())
+        result = run_analyzer(str(log_path))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Failed logins: 6", result.stdout)
 
     def test_dash_reads_standard_input(self):
         result = run_analyzer("-", stdin=SLOW_ATTACK)
@@ -142,7 +152,8 @@ class ExitCodeTest(AnalyzerTestCase):
         cases = [
             ("no HIGH finding", failures("192.0.2.1", 2), 0),
             ("password guessing", failures("192.0.2.1", 6), 1),
-            ("only blank lines", "\n\n", 2),
+            # A quiet or freshly rotated log is a normal result, not an error.
+            ("only blank lines", "\n\n", 0),
         ]
         for name, text, expected in cases:
             with self.subTest(name):

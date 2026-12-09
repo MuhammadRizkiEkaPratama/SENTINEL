@@ -48,7 +48,7 @@ def describe_rating(rating):
 def describe_correlation(alert):
     return (
         f"{alert['ip']}: successful login for {alert['username']} at "
-        f"{alert['accepted_at_syslog']} after "
+        f"{alert['accepted_at'].replace('T', ' ')} after "
         f"{plural(alert['preceding_failures'], 'failed login')} (review recommended)"
     )
 

@@ -74,7 +74,7 @@ main() {
     fi
 
     # Global, not local: the EXIT trap runs after main has returned.
-    work=$(mktemp -d)
+    work=$(mktemp -d) || fail "cannot create a temporary folder"
     trap 'rm -rf "$work"' EXIT
 
     # Each tool prints its own error message; exit code 2 means it could not finish.

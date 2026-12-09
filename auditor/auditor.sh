@@ -114,6 +114,7 @@ check_accounts() {
 }
 
 check_sudo_rules() {
+    current_section=accounts
     local files=("$SUDOERS_FILE") file matches
     if [ ! -r "$SUDOERS_FILE" ]; then
         report INFO USR-05 "Cannot read $SUDOERS_FILE (run as root for a full check)"
@@ -230,17 +231,21 @@ check_ssh_settings() {
 
 # -xdev stays on one filesystem; "! -perm -1000" skips sticky-bit folders such as /tmp.
 check_world_writable() {
-    local dir=$1 type=$2 label=directories found count
+    local dir=$1 type=$2 label=directories found status count
     if [ "$type" = f ]; then
         label=files
     fi
     found=$(find "$dir" -xdev -type "$type" -perm -0002 ! -perm -1000 2> /dev/null)
-    if [ -z "$found" ]; then
-        report PASS PERM-01 "No world-writable $label in $dir"
-    else
+    status=$?
+    if [ -n "$found" ]; then
         count=$(wc -l <<< "$found")
         report WARNING PERM-01 "World-writable $label in $dir: $count (first 5 listed)" \
             "$(head -n 5 <<< "$found")"
+    elif [ "$status" -ne 0 ]; then
+        # find fails when it cannot open a folder, so an empty result proves nothing.
+        report INFO PERM-01 "Some folders in $dir could not be read (run as root for a full check)"
+    else
+        report PASS PERM-01 "No world-writable $label in $dir"
     fi
 }
 
@@ -249,6 +254,10 @@ check_permissions() {
     local scan_dirs dir
     read -ra scan_dirs <<< "$SCAN_DIRS"
     for dir in "${scan_dirs[@]}"; do
+        if [ ! -d "$dir" ]; then
+            report INFO PERM-01 "Not scanned: $dir is not a directory"
+            continue
+        fi
         check_world_writable "$dir" f
         check_world_writable "$dir" d
     done

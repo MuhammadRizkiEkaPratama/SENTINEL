@@ -103,7 +103,7 @@ def find_success_after_failures(failures_by_ip, successes_by_ip, settings):
             alerts.append({
                 "ip": ip_address,
                 "username": username,
-                "accepted_at_syslog": accepted_at.strftime("%b %d %H:%M:%S"),
+                "accepted_at": accepted_at.isoformat(),
                 "preceding_failures": count,
                 "severity": "HIGH",
                 "mitre": VALID_ACCOUNTS,

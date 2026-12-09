@@ -4,7 +4,7 @@ import argparse
 import gzip
 import sys
 from contextlib import nullcontext
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from detections import find_success_after_failures, rate_failures_by_ip
@@ -63,8 +63,12 @@ def parse_cli_time(text):
 
 def parse_until(text):
     end = parse_cli_time(text)
+    try:
+        date.fromisoformat(text)
+    except ValueError:
+        return end
     # A date alone means "until the end of that day".
-    return end + timedelta(days=1) if len(text) == 10 else end
+    return end + timedelta(days=1)
 
 
 def build_arg_parser():
@@ -103,7 +107,7 @@ def build_arg_parser():
         "-v", "--verbose", action="store_true",
         help="Also print every login event and every isolated failure",
     )
-    parser.add_argument("--output", type=Path, help="Save the analysis to a JSON file")
+    parser.add_argument("-o", "--output", type=Path, help="Save the analysis to a JSON file")
     return parser
 
 
@@ -161,12 +165,15 @@ def record_event(log, event):
 
 
 def open_log(path):
+    # auth.log is shared with sudo, cron, and PAM. One bad byte from any of them
+    # must not stop the analysis, so it is replaced instead of raising an error.
     if path == "-":
+        sys.stdin.reconfigure(errors="replace")
         # Leave standard input open; it does not belong to this program.
         return nullcontext(sys.stdin)
     if path.endswith(".gz"):
-        return gzip.open(path, "rt", encoding="utf-8")
-    return open(path, encoding="utf-8")
+        return gzip.open(path, "rt", encoding="utf-8", errors="replace")
+    return open(path, encoding="utf-8", errors="replace")
 
 
 def empty_log():
@@ -203,12 +210,10 @@ def read_log_files(parser, args, settings):
         try:
             with open_log(path) as log_file:
                 read_log(log_file, settings, log, args.verbose)
-        except (OSError, UnicodeError, EOFError) as error:
+        except (OSError, EOFError) as error:
             # strerror is the reason alone; the full OSError message repeats the path.
             reason = getattr(error, "strerror", None) or error
             parser.exit(EXIT_ERROR, f"Error reading {path}: {reason}\n")
-    if log["summary"]["non_empty_lines"] == 0:
-        parser.exit(EXIT_ERROR, "Error: the input has no non-empty lines.\n")
     return log
 
 

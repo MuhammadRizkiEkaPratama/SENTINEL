@@ -35,7 +35,7 @@ SSH = {
          "mitre": None, "reason": "repeated failures below the threshold"},
     ],
     "successful_login_correlations": [
-        {"ip": "203.0.113.7", "username": "deploy", "accepted_at_syslog": "Dec 09 10:05:00",
+        {"ip": "203.0.113.7", "username": "deploy", "accepted_at": "2026-12-09T10:05:00",
          "preceding_failures": 6, "mitre": "T1078"},
     ],
 }

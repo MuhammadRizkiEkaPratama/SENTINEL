@@ -102,6 +102,21 @@ run_auditor
 expect "world-writable file" "World-writable files in $fake/scan: 1" 1
 
 setup
+rmdir "$fake/scan"
+run_auditor
+expect "missing folder is not a PASS" \
+    "[INFO]    PERM-01 Not scanned: $fake/scan is not a directory" 0
+
+# root can open any folder, so this case only exists for normal users.
+if [ "$(id -u)" -ne 0 ]; then
+    setup
+    mkdir "$fake/scan/locked"
+    chmod 000 "$fake/scan/locked"
+    run_auditor
+    expect "unreadable folder is not a PASS" "Some folders in $fake/scan could not be read" 0
+fi
+
+setup
 touch "$fake/scan/a \"quoted\" \\ name"
 chmod o+w "$fake/scan/"*
 run_auditor --json
