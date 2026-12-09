@@ -1,0 +1,131 @@
+"""Tests for the combined report and the sentinel.sh entry point."""
+
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "analyzer"))
+from combined_report import collect_findings, render_markdown  # noqa: E402
+
+FIXTURES = ROOT / "tests" / "fixtures"
+
+AUDIT = {
+    "generated": "2026-12-09 10:00:00",
+    "host": "lab",
+    "summary": {"pass": 1, "warning": 1, "info": 0},
+    "results": [
+        {"section": "ssh", "id": "SSH-01", "level": "PASS",
+         "message": "PermitRootLogin is no", "details": []},
+        {"section": "permissions", "id": "PERM-01", "level": "WARNING",
+         "message": "World-writable files in /srv|old: 1 (first 5 listed)",
+         "details": ["/srv/a|b.txt"]},
+    ],
+}
+SSH = {
+    "summary": {"non_empty_lines": 7, "failed_logins": 6, "accepted_logins": 1},
+    "failed_logins_by_ip": {"203.0.113.7": 6},
+    "failure_severity_by_ip": [
+        {"ip": "203.0.113.7", "peak_failures": 6, "peak_usernames": 1, "severity": "HIGH",
+         "mitre": "T1110.001", "reason": "failure threshold reached"},
+        {"ip": "192.0.2.1", "peak_failures": 2, "peak_usernames": 1, "severity": "MEDIUM",
+         "mitre": None, "reason": "repeated failures below the threshold"},
+    ],
+    "successful_login_correlations": [
+        {"ip": "203.0.113.7", "username": "deploy", "accepted_at_syslog": "Dec 09 10:05:00",
+         "preceding_failures": 6, "mitre": "T1078"},
+    ],
+}
+
+
+class CombinedReportTest(unittest.TestCase):
+    def test_findings_are_high_alerts_then_audit_warnings(self):
+        findings = collect_findings(AUDIT, SSH)
+        self.assertEqual(
+            [(finding["level"], finding["id"]) for finding in findings],
+            [("HIGH", "T1110.001"), ("HIGH", "T1078"), ("WARNING", "PERM-01")],
+        )
+
+    def test_markdown_escapes_table_pipes(self):
+        markdown = render_markdown(AUDIT, SSH, collect_findings(AUDIT, SSH))
+        self.assertIn("| HIGH | T1078 | 203.0.113.7: successful login for deploy", markdown)
+        self.assertIn(r"| WARNING | PERM-01 | World-writable files in /srv\|old: 1", markdown)
+        # Inside a code block a "|" is plain text and stays as it is.
+        self.assertIn("```\n/srv/a|b.txt\n```", markdown)
+        self.assertIn("| 203.0.113.7 | 6 |", markdown)
+
+
+def fake_host(folder, sshd_config):
+    """Write the files the auditor reads and return the environment pointing at them."""
+    files = {
+        "passwd": "root:x:0:0:root:/root:/bin/bash\n",
+        "group": "sudo:x:27:\n",
+        "sudoers": "root ALL=(ALL:ALL) ALL\n",
+        "sshd_config": sshd_config,
+    }
+    for name, text in files.items():
+        (folder / name).write_text(text, encoding="utf-8")
+    (folder / "scan").mkdir()
+    return {
+        **os.environ,
+        # Leave out /usr/sbin so this machine's firewall tools do not change the result.
+        "PATH": "/usr/bin:/bin",
+        "PASSWD_FILE": str(folder / "passwd"),
+        "GROUP_FILE": str(folder / "group"),
+        "SUDOERS_FILE": str(folder / "sudoers"),
+        "SUDOERS_DIR": str(folder / "none"),
+        "SSHD_CONFIG": str(folder / "sshd_config"),
+        "SSHD_CONFIG_DIR": str(folder / "none"),
+        "SCAN_DIRS": str(folder / "scan"),
+    }
+
+
+class SentinelScriptTest(unittest.TestCase):
+    SAFE_SSH = "PermitRootLogin no\nPasswordAuthentication no\nMaxAuthTries 3\n"
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+
+    def run_sentinel(self, sshd_config, *args):
+        return subprocess.run(
+            ["bash", str(ROOT / "sentinel.sh"), *args],
+            env=fake_host(self.folder, sshd_config), capture_output=True, text=True,
+        )
+
+    def test_clean_host_and_quiet_log_exit_0(self):
+        quiet_log = self.folder / "auth.log"
+        quiet_log.write_text(
+            "Dec  9 10:00:00 lab sshd[1]: Accepted publickey for alice "
+            "from 192.0.2.5 port 22 ssh2\n",
+            encoding="utf-8",
+        )
+        result = self.run_sentinel(self.SAFE_SSH, "--log", str(quiet_log))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Findings (most severe first):\n  none", result.stdout)
+
+    def test_log_alerts_and_audit_warnings_share_one_report(self):
+        markdown = self.folder / "report.md"
+        result = self.run_sentinel(
+            "PasswordAuthentication yes\n",
+            "--log", str(FIXTURES / "sample_correlation.log"),
+            "--output", str(markdown), "--", "--year", "2000",
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("[HIGH]    T1078", result.stdout)
+        self.assertIn("[WARNING] SSH-02", result.stdout)
+        self.assertIn("| WARNING | SSH-02 |", markdown.read_text(encoding="utf-8"))
+
+    def test_tool_errors_exit_2(self):
+        result = self.run_sentinel(self.SAFE_SSH, "--log", str(self.folder / "missing.log"))
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("No such file or directory", result.stderr)
+        self.assertEqual(result.stdout, "")
+
+
+if __name__ == "__main__":
+    unittest.main()

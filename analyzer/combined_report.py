@@ -1,0 +1,151 @@
+"""Combine the host audit JSON and the SSH log JSON into one SENTINEL report."""
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from reports import describe_correlation, describe_rating
+
+EXIT_CLEAN = 0
+EXIT_FINDINGS = 1
+EXIT_ERROR = 2
+TOP_IPS = 10
+
+
+def collect_findings(audit, ssh):
+    """List what needs action: HIGH log alerts first, then audit warnings."""
+    findings = [
+        {"level": "HIGH", "id": rating["mitre"], "text": describe_rating(rating), "details": []}
+        for rating in ssh["failure_severity_by_ip"]
+        if rating["severity"] == "HIGH"
+    ]
+    findings += [
+        {"level": "HIGH", "id": alert["mitre"], "text": describe_correlation(alert), "details": []}
+        for alert in ssh["successful_login_correlations"]
+    ]
+    findings += [
+        {"level": "WARNING", "id": result["id"], "text": result["message"],
+         "details": result["details"]}
+        for result in audit["results"]
+        if result["level"] == "WARNING"
+    ]
+    return findings
+
+
+def summary_lines(audit, ssh):
+    counts = audit["summary"]
+    log = ssh["summary"]
+    return (
+        f"PASS {counts['pass']}, WARNING {counts['warning']}, INFO {counts['info']}",
+        f"{log['non_empty_lines']} lines read, {log['failed_logins']} failed logins, "
+        f"{log['accepted_logins']} accepted logins",
+    )
+
+
+def exit_message(findings):
+    if findings:
+        return f"Exit code {EXIT_FINDINGS}: review the findings."
+    return f"Exit code {EXIT_CLEAN}: no HIGH or WARNING findings."
+
+
+def render_text(audit, ssh, findings):
+    host_audit, ssh_log = summary_lines(audit, ssh)
+    lines = [
+        f"SENTINEL report  host={audit['host']}  {audit['generated']}",
+        "",
+        f"Host audit  {host_audit}",
+        f"SSH log     {ssh_log}",
+        "",
+        "Findings (most severe first):",
+    ]
+    for finding in findings:
+        lines.append(f"  {'[' + finding['level'] + ']':<9} {finding['id']:<10} {finding['text']}")
+        lines += [f"{'':23}{detail}" for detail in finding["details"]]
+    if not findings:
+        lines.append("  none")
+    lines += ["", exit_message(findings)]
+    return "\n".join(lines) + "\n"
+
+
+def markdown_cell(text):
+    # A "|" inside a cell would end the table cell early.
+    return text.replace("|", "\\|")
+
+
+def render_markdown(audit, ssh, findings):
+    host_audit, ssh_log = summary_lines(audit, ssh)
+    lines = [
+        "# SENTINEL report",
+        "",
+        f"- Host: {audit['host']}",
+        f"- Generated: {audit['generated']}",
+        f"- {exit_message(findings)}",
+        "",
+        "| Part | Result |",
+        "|---|---|",
+        f"| Host audit | {host_audit} |",
+        f"| SSH log | {ssh_log} |",
+        "",
+        "## Findings",
+        "",
+    ]
+    if findings:
+        lines += ["| Level | ID | Finding |", "|---|---|---|"]
+        lines += [
+            f"| {finding['level']} | {finding['id']} | {markdown_cell(finding['text'])} |"
+            for finding in findings
+        ]
+        for finding in findings:
+            if finding["details"]:
+                lines += ["", f"**{finding['id']}** {markdown_cell(finding['text'])}", "", "```"]
+                lines += finding["details"] + ["```"]
+    else:
+        lines.append("No HIGH or WARNING findings.")
+    lines += markdown_appendix(audit, ssh)
+    return "\n".join(lines) + "\n"
+
+
+def markdown_appendix(audit, ssh):
+    """Full audit results and the busiest source IPs, for reference."""
+    lines = ["", "## Host audit results", "", "| Level | ID | Result |", "|---|---|---|"]
+    lines += [
+        f"| {result['level']} | {result['id']} | {markdown_cell(result['message'])} |"
+        for result in audit["results"]
+    ]
+    ranked = sorted(ssh["failed_logins_by_ip"].items(), key=lambda item: (-item[1], item[0]))
+    lines += ["", f"## Failed SSH logins by IP (top {TOP_IPS})", ""]
+    if ranked:
+        lines += ["| IP | Failed logins |", "|---|---|"]
+        lines += [f"| {ip_address} | {count} |" for ip_address, count in ranked[:TOP_IPS]]
+    else:
+        lines.append("No failed logins.")
+    return lines
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Combine SENTINEL audit and SSH log reports.")
+    parser.add_argument("audit_json", type=Path, help="JSON from auditor.sh --json")
+    parser.add_argument("ssh_json", type=Path, help="JSON from analyzer.py --output")
+    parser.add_argument("--markdown", type=Path, help="Also save the report as Markdown")
+    args = parser.parse_args()
+
+    try:
+        audit = json.loads(args.audit_json.read_text(encoding="utf-8"))
+        ssh = json.loads(args.ssh_json.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        parser.exit(EXIT_ERROR, f"Error reading a report: {error}\n")
+
+    findings = collect_findings(audit, ssh)
+    print(render_text(audit, ssh, findings), end="")
+    if args.markdown is not None:
+        try:
+            args.markdown.write_text(render_markdown(audit, ssh, findings), encoding="utf-8")
+        except OSError as error:
+            parser.exit(EXIT_ERROR, f"Error writing Markdown report: {error}\n")
+        print(f"Markdown report saved to: {args.markdown}")
+    return EXIT_FINDINGS if findings else EXIT_CLEAN
+
+
+if __name__ == "__main__":
+    sys.exit(main())

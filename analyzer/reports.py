@@ -38,6 +38,21 @@ def print_top_counts(title, counts, top):
         print(f"  ... {len(ranked) - top} more (raise --top to list them)")
 
 
+def describe_rating(rating):
+    return (
+        f"{rating['ip']}: {plural(rating['peak_failures'], 'failed login')}, "
+        f"{plural(rating['peak_usernames'], 'username')} in one window ({rating['reason']})"
+    )
+
+
+def describe_correlation(alert):
+    return (
+        f"{alert['ip']}: successful login for {alert['username']} at "
+        f"{alert['accepted_at_syslog']} after "
+        f"{plural(alert['preceding_failures'], 'failed login')} (review recommended)"
+    )
+
+
 def print_summary(log, top):
     summary = log["summary"]
     print(f"Read {summary['non_empty_lines']} non-empty log lines.")
@@ -67,11 +82,7 @@ def print_failure_ratings(ratings, settings, skipped, verbose):
     shown = ordered if verbose else [rating for rating in ordered if rating["severity"] != "INFO"]
     for rating in shown:
         technique = f" {rating['mitre']}" if rating["mitre"] else ""
-        print(
-            f"  [{rating['severity']}]{technique} {rating['ip']}: "
-            f"{plural(rating['peak_failures'], 'failed login')}, "
-            f"{plural(rating['peak_usernames'], 'username')} in one window ({rating['reason']})"
-        )
+        print(f"  [{rating['severity']}]{technique} {describe_rating(rating)}")
     if len(shown) < len(ratings):
         hidden = plural(len(ratings) - len(shown), "IP")
         print(f"  {hidden} with one isolated failure (use --verbose to list them)")
@@ -88,11 +99,7 @@ def print_correlations(correlations, settings, skipped):
         f"(within {settings['window_minutes']} minutes) ==="
     )
     for alert in correlations:
-        print(
-            f"  [HIGH] {alert['mitre']} {alert['ip']}: successful login for {alert['username']} "
-            f"at {alert['accepted_at_syslog']} after "
-            f"{plural(alert['preceding_failures'], 'failed login')} (review recommended)"
-        )
+        print(f"  [HIGH] {alert['mitre']} {describe_correlation(alert)}")
     if not correlations:
         print("No successful login followed a qualifying series of failures.")
     if skipped:
