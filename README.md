@@ -1,37 +1,231 @@
 # SENTINEL
 
-SENTINEL is a two-tool security toolkit for Phase 1 of the IqraSec Academy Scripting & Automation internship. It pairs local Linux security checks with offline analysis of SSH authentication logs.
+SENTINEL checks one Linux host for weak security settings and reads its SSH logs for
+password attacks. One command runs both checks and prints one report. It is a small,
+host-based intrusion detection tool written for the IqraSec Academy Scripting & Automation
+internship (Phase 2).
 
-| Tool | Purpose |
-| --- | --- |
-| [Linux Security Auditor](Phase-1/Bash-Tool/README.md) | Review Linux system, account, firewall, SSH, and file-permission settings using Bash. |
-| [SOC Log Analyzer](Phase-1/Python-Tool/README.md) | Analyze OpenSSH authentication logs and report repeated failures and login correlations using Python. |
+It answers three questions:
 
-## Quick Start
+1. Are any security settings on this host weak?
+2. Is someone guessing SSH passwords?
+3. Did someone log in after many failed attempts?
 
-From the repository root:
+It uses only Bash and the Python standard library. There is nothing to install.
+
+## Quick start
 
 ```bash
-bash Phase-1/Bash-Tool/tool.sh --help
-python3 Phase-1/Python-Tool/tool.py Phase-1/Python-Tool/sample_correlation.log
+git clone https://github.com/MuhammadRizkiEkaPratama/SENTINEL.git
+cd SENTINEL
+sudo ./sentinel.sh
 ```
 
-## Repository Structure
+Run it with `sudo` for a full check: `/etc/sudoers` and `/var/log/auth.log` can only be read
+by root. Without `sudo` it still runs and marks what it could not read as `INFO`.
+
+To try it without root, point it at the recorded attack in the test fixtures:
+
+```bash
+./sentinel.sh --log tests/fixtures/openssh10_spraying.log
+```
+
+## Example output
+
+A real run on Ubuntu 26.04 (OpenSSH 10.2) after six wrong passwords for six different
+usernames. The host name is changed to `lab`.
 
 ```text
-Phase-1/
-  Bash-Tool/
-    tool.sh
-    README.md
-  Python-Tool/
-    tool.py
-    README.md
-    sample_auth.log
-    sample_correlation.log
+SENTINEL report  host=lab  2026-12-09 19:59:39
+
+Host audit  PASS 8, WARNING 2, INFO 9
+SSH log     338 lines read, 6 failed logins, 0 accepted logins
+
+Findings (most severe first):
+  [HIGH]    T1110.003  127.0.0.1: 6 failed logins, 6 usernames in one window (many usernames tried)
+  [WARNING] SSH-02     PasswordAuthentication is not set (default yes) (passwords can be guessed)
+  [WARNING] SSH-04     MaxAuthTries is not set (default 6); 4 or fewer is recommended
+
+Exit code 1: review the findings.
 ```
 
-## Scope and Limitations
+## How it works
 
-The Bash auditor reads local settings. Account privileges, installed tools, and the host environment affect what it can inspect. The Python analyzer reads a static log file. It assumes yearless syslog timestamps are from a single calendar year. Treat findings as starting points for manual review.
+```mermaid
+flowchart LR
+    S[sentinel.sh] --> A[auditor/auditor.sh<br/>host settings]
+    S --> B[analyzer/analyzer.py<br/>SSH logs]
+    A -->|audit JSON| C[analyzer/combined_report.py]
+    B -->|SSH JSON| C
+    C --> T[Terminal report]
+    C --> M[Markdown file, with -o]
+```
 
-Future work includes testing more Linux configurations and supporting year-aware OpenSSH logs.
+`sentinel.sh` runs the two tools, saves their JSON output in a temporary folder, and passes
+both files to `combined_report.py`. Each tool also works on its own.
+
+Inside the analyzer, each log line goes through three steps:
+
+| File | Step |
+| --- | --- |
+| `analyzer/parsers.py` | Turns one log line into an event: time, type, user, IP, method |
+| `analyzer/detections.py` | Finds attack patterns in the events |
+| `analyzer/reports.py` | Prints the text report and writes the JSON report |
+
+## What it detects
+
+### SSH log rules
+
+All counts are per source IP inside one sliding time window (default 5 minutes).
+
+| Finding | MITRE ATT&CK | Triggered when |
+| --- | --- | --- |
+| `[HIGH]` password spraying | [T1110.003](https://attack.mitre.org/techniques/T1110/003/) | One IP tries 5 or more different usernames |
+| `[HIGH]` password guessing | [T1110.001](https://attack.mitre.org/techniques/T1110/001/) | One IP fails 5 or more times |
+| `[HIGH]` login after failures | [T1078](https://attack.mitre.org/techniques/T1078/) | A login succeeds after 5 or more failures from the same IP |
+| `[MEDIUM]` repeated failures | none | 2 to 4 failures, below the threshold |
+| `[INFO]` isolated failure | none | 1 failure, often a typo |
+
+Spraying is checked before guessing. Six usernames tried once each are also six failures,
+and they should be reported as spraying.
+
+The analyzer reads these OpenSSH lines: `Failed password`, `Failed publickey`, `Accepted`,
+`Invalid user`, `Connection closed by authenticating/invalid user ... [preauth]`, and
+`message repeated N times`. It accepts both the classic syslog timestamp (`Dec  9 10:01:22`)
+and ISO 8601 (`2026-12-09T10:01:22.123456+07:00`), and both `sshd[...]` and the
+`sshd-session[...]` process name used since OpenSSH 9.8.
+
+### Host checks
+
+| ID | Check | WARNING when |
+| --- | --- | --- |
+| SYS-01..04 | OS, host name, kernel, uptime | never (information only) |
+| USR-01 | Accounts with UID 0 | an account other than root has UID 0 |
+| USR-02 | Regular user accounts | never (information only) |
+| USR-03 | Empty password fields in `/etc/passwd` | any account has one |
+| USR-04 | Members of the sudo group | never (information only) |
+| USR-05 | `NOPASSWD` in `/etc/sudoers` and `/etc/sudoers.d` | a rule allows sudo without a password |
+| FW-01 | UFW status | UFW is installed but not active |
+| FW-02 | Other firewall tools (nft, iptables) | never (information only) |
+| SSH-01 | `PermitRootLogin` | it is `yes` |
+| SSH-02 | `PasswordAuthentication` | it is not `no` |
+| SSH-03 | `PermitEmptyPasswords` | it is `yes` |
+| SSH-04 | `MaxAuthTries` | it is not set or above 4 |
+| PERM-01 | World-writable files and folders in `/etc` and `/home` | any are found |
+
+SSH settings are read from `/etc/ssh/sshd_config.d/*.conf` first and then
+`/etc/ssh/sshd_config`, because OpenSSH uses the first value it finds. Lines inside a `Match`
+block are skipped, because they apply only to some users or addresses.
+
+## Usage
+
+### sentinel.sh
+
+```text
+./sentinel.sh [OPTIONS] [-- ANALYZER_OPTIONS]
+
+  -l, --log FILE      SSH log to read; repeat for more files, - reads standard input
+                      (default: every /var/log/auth.log* file)
+  -o, --output FILE   Also save the report as Markdown
+  --                  Pass the rest to analyzer.py
+```
+
+Examples:
+
+```bash
+sudo ./sentinel.sh -o report.md                    # also save a Markdown report
+sudo ./sentinel.sh -- --since 2026-12-01           # only events from 1 December
+journalctl -u ssh | sudo ./sentinel.sh --log -     # hosts that keep logs only in journald
+```
+
+### analyzer/analyzer.py
+
+```text
+python3 analyzer/analyzer.py [OPTIONS] LOG_FILE [LOG_FILE ...]
+
+  --threshold N     Failed logins per IP within the window (default: 5)
+  --spray-users N   Usernames per IP within the window that count as spraying (default: 5)
+  --window MIN      Time window in minutes (default: 5)
+  --year YEAR       Year for syslog timestamps, which do not record one
+  --since TIME      Only read events from this time
+  --until TIME      Only read events up to this time or date
+  --top N           IPs and usernames to list by failed logins (default: 10)
+  -v, --verbose     Also print every login event and every isolated failure
+  -o, --output FILE Save the analysis to a JSON file
+```
+
+Log files ending in `.gz` are decompressed, and `-` reads standard input. Several files are
+read as one log, so rotated logs can be passed together:
+`sudo python3 analyzer/analyzer.py /var/log/auth.log /var/log/auth.log.*.gz`
+
+### auditor/auditor.sh
+
+```text
+bash auditor/auditor.sh [OPTIONS]
+
+  -o, --output FILE   Save the report to FILE instead of the screen
+      --json          Print the report as JSON
+```
+
+### Exit codes
+
+All three commands use the same exit codes, so they can be used in scripts and cron jobs.
+
+| Code | Meaning |
+| --- | --- |
+| 0 | No HIGH or WARNING finding |
+| 1 | At least one HIGH or WARNING finding |
+| 2 | Invalid option or error, for example a log file that cannot be read |
+
+A log with no SSH events, such as a newly rotated `auth.log`, is not an error: the result
+is 0 lines of SSH activity and exit code 0.
+
+## Running the tests
+
+```bash
+python3 -m unittest discover tests -v
+bash tests/test_auditor.sh
+shellcheck sentinel.sh auditor/auditor.sh tests/test_auditor.sh
+```
+
+There are 45 Python tests and 15 Bash tests. The Bash tests run the auditor against fake
+`passwd`, `sudoers`, and `sshd_config` files, so they do not depend on the host.
+`tests/fixtures/` holds small logs with known answers. `openssh10_spraying.log` is a real
+recording from an OpenSSH 10.2 server: the first real-world test found that the analyzer
+did not read the `sshd-session` lines, and this fixture keeps that bug from coming back.
+
+Tested on Ubuntu 26.04 (WSL2) with Python 3.14, Bash 5.3, and OpenSSH 10.2.
+
+## Requirements
+
+- Linux with Bash 4 or newer
+- Python 3.11 or newer
+- `sudo` for a full audit (optional)
+
+## Limitations
+
+- It checks one host, once. It does not watch logs in real time and has no central server
+  or dashboard.
+- It reports attacks but does not block IP addresses.
+- It reads OpenSSH logs only. Other services (web servers, FTP) are not covered.
+- Syslog timestamps have no year. The analyzer guesses it from today's date, or uses
+  `--year`. ISO 8601 timestamps do not need a guess.
+- Many users behind one shared IP (NAT, VPN) can look like an attack. One admin who mistypes
+  a password five times will also trigger password guessing.
+- The firewall check only looks at UFW status. It does not review firewall rules.
+- SSH settings inside `Match` blocks are not checked.
+
+## Project history
+
+Phase 1 had two separate tools: a Bash auditor (`tool.sh`) and a Python SSH log analyzer
+(`tool.py`). Phase 2 joins them into one report and adds password spraying detection,
+MITRE ATT&CK labels, ISO 8601 and OpenSSH 10 log formats, `.gz` and standard input,
+time filters, JSON output for the auditor, and automated tests.
+
+The Phase 1 code is kept at the git tag
+[`phase-1`](https://github.com/MuhammadRizkiEkaPratama/SENTINEL/tree/phase-1).
+The `Phase-1/` folder keeps its documentation and screenshots.
+
+## License
+
+[MIT](LICENSE)
