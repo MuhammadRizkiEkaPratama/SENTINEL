@@ -2,11 +2,11 @@
 
 import argparse
 import json
-from bisect import bisect_left
 from datetime import timedelta
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+from detections import correlate_logins, peak_failures_in_window
 from parsers import (
     INVALID_USER_PATTERN,
     parse_accepted_login,
@@ -16,42 +16,6 @@ from parsers import (
 
 DEFAULT_THRESHOLD = 5
 WINDOW_MINUTES = 5
-
-
-def peak_failures_in_window(timestamps):
-    """Return the largest number of failures within one inclusive window."""
-    ordered = sorted(timestamps)
-    window = timedelta(minutes=WINDOW_MINUTES)
-    start = 0
-    peak = 0
-
-    for end, timestamp in enumerate(ordered):
-        # Keep only attempts that still fall within the window ending here.
-        while timestamp - ordered[start] > window:
-            start += 1
-        peak = max(peak, end - start + 1)
-
-    return peak
-
-
-def correlate_logins(failures, successes, threshold):
-    """Match each qualifying success with unused failures from the same IP."""
-    ordered_failures = sorted(failures)
-    window = timedelta(minutes=WINDOW_MINUTES)
-    first_unused = 0
-    matches = []
-
-    for accepted_at, username in sorted(successes):
-        start = max(first_unused, bisect_left(ordered_failures, accepted_at - window))
-        # A syslog timestamp cannot establish order within the same second.
-        end = bisect_left(ordered_failures, accepted_at)
-        count = end - start
-        if count >= threshold:
-            matches.append((accepted_at, username, count))
-            # A later success must build on a new set of failures.
-            first_unused = end
-
-    return matches
 
 
 def write_json_report(output_path, log_file, report):
@@ -89,6 +53,7 @@ def main():
     args = parser.parse_args()
     if args.threshold < 1:
         parser.error("--threshold must be at least 1")
+    window = timedelta(minutes=WINDOW_MINUTES)
 
     line_count = 0
     failed_total = 0
@@ -177,7 +142,7 @@ def main():
     threshold_reached = False
     failure_severity = []
     for ip_address, timestamps in sorted(failure_times_by_ip.items()):
-        peak = peak_failures_in_window(timestamps)
+        peak = peak_failures_in_window(timestamps, window)
         if peak >= args.threshold:
             severity = "HIGH"
             reason = "failure threshold reached"
@@ -207,7 +172,9 @@ def main():
     print(f"=== Successful Logins After Repeated Failures (within {WINDOW_MINUTES} minutes) ===")
     correlations = []
     for ip_address, successes in sorted(successes_by_ip.items()):
-        matches = correlate_logins(failure_times_by_ip.get(ip_address, []), successes, args.threshold)
+        matches = correlate_logins(
+            failure_times_by_ip.get(ip_address, []), successes, args.threshold, window
+        )
         for accepted_at, username, preceding_failures in matches:
             timestamp_label = accepted_at.strftime("%b %d %H:%M:%S")
             correlations.append({
