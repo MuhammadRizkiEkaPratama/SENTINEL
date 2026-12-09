@@ -1,0 +1,33 @@
+Failed SSH login: user=demo, ip=192.0.2.10
+Failed SSH login: user=guest, ip=192.0.2.20
+Accepted SSH login: user=demo, ip=192.0.2.10, method=password
+Accepted SSH login: user=admin, ip=192.0.2.30, method=publickey
+Failed SSH login: user=demo, ip=192.0.2.10
+Failed SSH login: user=testuser, ip=192.0.2.40
+Failed SSH login: user=testuser, ip=192.0.2.40
+Failed SSH login: user=testuser, ip=192.0.2.40
+Failed SSH login: user=testuser, ip=192.0.2.40
+Failed SSH login: user=testuser, ip=192.0.2.40
+Failed SSH login: user=testuser, ip=192.0.2.40
+Read 11 non-empty log lines.
+
+=== SSH Login Summary ===
+Failed logins: 9
+Accepted logins: 2
+Standalone invalid-user entries: 0
+Failed logins by IP:
+  192.0.2.10: 2
+  192.0.2.20: 1
+  192.0.2.40: 6
+Failed logins by username:
+  demo: 2
+  guest: 1
+  testuser: 6
+
+=== Repeated SSH Failures (5+ from one IP within 5 minutes) ===
+  [MEDIUM] 192.0.2.10: 2 failed logins in one window (repeated failures below the threshold)
+  [INFO] 192.0.2.20: 1 failed logins in one window (isolated failure within the window)
+  [HIGH] 192.0.2.40: 5 failed logins in one window (failure threshold reached)
+
+=== Successful Logins After Repeated Failures (within 5 minutes) ===
+No successful login followed a qualifying series of failures.

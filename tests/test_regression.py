@@ -1,0 +1,41 @@
+"""Regression tests: the analyzer must keep the behaviour of the Phase 1 version."""
+
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+ANALYZER = ROOT / "Phase-1" / "Python-Tool" / "tool.py"
+FIXTURES = ROOT / "tests" / "fixtures"
+SAMPLES = ["sample_auth", "sample_correlation"]
+
+
+def run_analyzer(*args):
+    return subprocess.run(
+        [sys.executable, str(ANALYZER), *args],
+        capture_output=True, text=True, check=True,
+    )
+
+
+class Phase1Regression(unittest.TestCase):
+    def test_text_output_unchanged(self):
+        for name in SAMPLES:
+            with self.subTest(log=name):
+                result = run_analyzer(str(FIXTURES / f"{name}.log"))
+                expected = (FIXTURES / f"{name}.expected.txt").read_text(encoding="utf-8")
+                self.assertEqual(result.stdout, expected)
+
+    def test_json_report_unchanged(self):
+        for name in SAMPLES:
+            with self.subTest(log=name), tempfile.TemporaryDirectory() as tmp:
+                report = Path(tmp) / "report.json"
+                run_analyzer(str(FIXTURES / f"{name}.log"), "--output", str(report))
+                expected = json.loads((FIXTURES / f"{name}.expected.json").read_text(encoding="utf-8"))
+                self.assertEqual(json.loads(report.read_text(encoding="utf-8")), expected)
+
+
+if __name__ == "__main__":
+    unittest.main()

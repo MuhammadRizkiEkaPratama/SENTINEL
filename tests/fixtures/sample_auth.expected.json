@@ -1,0 +1,47 @@
+{
+  "failed_logins_by_ip": {
+    "192.0.2.10": 2,
+    "192.0.2.20": 1,
+    "192.0.2.40": 6
+  },
+  "failed_logins_by_username": {
+    "demo": 2,
+    "guest": 1,
+    "testuser": 6
+  },
+  "failure_severity_by_ip": [
+    {
+      "ip": "192.0.2.10",
+      "peak_failures": 2,
+      "reason": "repeated failures below the threshold",
+      "severity": "MEDIUM"
+    },
+    {
+      "ip": "192.0.2.20",
+      "peak_failures": 1,
+      "reason": "isolated failure within the window",
+      "severity": "INFO"
+    },
+    {
+      "ip": "192.0.2.40",
+      "peak_failures": 5,
+      "reason": "failure threshold reached",
+      "severity": "HIGH"
+    }
+  ],
+  "settings": {
+    "failure_threshold": 5,
+    "timestamp_assumption": "Traditional syslog timestamps from one calendar year",
+    "window_minutes": 5
+  },
+  "successful_login_correlations": [],
+  "summary": {
+    "accepted_logins": 2,
+    "failed_logins": 9,
+    "failures_with_invalid_timestamps": 0,
+    "ignored_lines": 0,
+    "non_empty_lines": 11,
+    "standalone_invalid_user_entries": 0,
+    "successes_with_invalid_timestamps": 0
+  }
+}
