@@ -64,6 +64,7 @@ report and one exit code.
 - Tests run on GitHub Actions with Python 3.11 and 3.14 (`c939456`).
 - `tests/make_log.py` writes large logs with known attacks for speed tests (`694ba29`).
 - README rewritten for Phase 2 (`3733535`) and `docs/detections.md` added (`0d49d7a`).
+- Screenshots of a real run in `docs/screenshots/`, and a test status badge in the README.
 
 ## Phase 1 (2 December 2026)
 

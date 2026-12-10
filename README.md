@@ -1,5 +1,7 @@
 # SENTINEL
 
+[![tests](https://github.com/MuhammadRizkiEkaPratama/SENTINEL/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/MuhammadRizkiEkaPratama/SENTINEL/actions/workflows/tests.yml)
+
 SENTINEL checks one Linux host for weak security settings and reads its SSH logs for
 password attacks. One command runs both checks and prints one report. It is a small,
 host-based intrusion detection tool written for the IqraSec Academy Scripting & Automation
@@ -316,6 +318,31 @@ seconds and 31 MB of memory, one million lines about 17 seconds and 150 MB. Writ
 is not included.
 
 Tested on Ubuntu 26.04 (WSL2) with Python 3.14, Bash 5.3, and OpenSSH 10.2.
+
+## Screenshots
+
+Taken on the test machine on 2026-12-10, with the host name set to `lab`.
+
+`sudo ./sentinel.sh`: one report for the host audit and the SSH log.
+
+![SENTINEL report](docs/screenshots/01-sentinel-report.png)
+
+The Python tests, the Bash tests, and shellcheck.
+
+![Tests passing](docs/screenshots/02-tests.png)
+
+GitHub Actions runs the tests after every push.
+
+![GitHub Actions runs](docs/screenshots/03-ci.png)
+
+`--baseline`: the first run saves the audit, the second run lists what changed after a web
+server was started on port 8080.
+
+![Baseline comparison](docs/screenshots/04-baseline.png)
+
+A synthetic log of 100,000 lines: the three planted attacks are found in under 2 seconds.
+
+![Large log](docs/screenshots/05-large-log.png)
 
 ## Requirements
 
